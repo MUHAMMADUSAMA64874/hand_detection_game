@@ -2,73 +2,97 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Hand Focus Fruit Ninja</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23020305'/%3E%3Ccircle cx='32' cy='32' r='17' fill='%2373ff95'/%3E%3Cpath d='M18 42 46 18' stroke='%23ffe66a' stroke-width='7' stroke-linecap='round'/%3E%3C/svg%3E" />
-    <style>
-      body { -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; user-select: none; }
-    </style>
-    <script>
-      document.addEventListener('contextmenu', e => e.preventDefault());
-      document.addEventListener('keydown', e => {
-        if (e.ctrlKey && (e.key === 'u' || e.key === 'U' || e.key === 's' || e.key === 'S')) e.preventDefault();
-        if (e.key === 'F12') e.preventDefault();
-      });
-    </script>
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#067dc8" />
+    <meta
+      name="description"
+      content="Slice flying fruit or jump between sky islands. Play Motion Arcade with your hands, mouse or touch. No account needed."
+    />
+    <link rel="icon" href="./src/mark.svg" type="image/svg+xml" />
+    <title>Motion Arcade — Fruit Frenzy &amp; Skybound</title>
   </head>
   <body>
-    <main id="app">
-      <video id="camera" playsinline muted></video>
-      <canvas id="game" width="1280" height="720" aria-label="Hand controlled fruit slicing game"></canvas>
-      <button id="continue-button" class="continue-button hidden" type="button">Continue</button>
-      <section id="permission-panel" class="permission-panel loading">
-        <div class="fruit-field" aria-hidden="true">
-          <span class="speed-streak streak-a"></span>
-          <span class="speed-streak streak-b"></span>
-          <span class="speed-streak streak-c"></span>
-          <img class="flying-fruit apple fruit-a" src="/assets/fruit_apple.png" alt="" />
-          <img class="flying-fruit orange fruit-b" src="/assets/svg/fruit_orange.svg" alt="" />
-          <img class="flying-fruit watermelon fruit-c" src="/assets/fruit_watermelon.png" alt="" />
-          <img class="flying-fruit apple fruit-d" src="/assets/fruit_apple.png" alt="" />
-          <img class="flying-fruit orange fruit-e" src="/assets/svg/fruit_orange.svg" alt="" />
-          <img class="flying-fruit watermelon fruit-f" src="/assets/fruit_watermelon.png" alt="" />
-          <img class="showcase-fruit big-apple" src="/assets/fruit_apple.png" alt="" />
-          <img class="showcase-fruit big-orange" src="/assets/svg/fruit_orange.svg" alt="" />
-          <img class="showcase-fruit big-red-apple" src="/assets/fruit_apple.png" alt="" />
-          <span class="sparkle sparkle-a"></span>
-          <span class="sparkle sparkle-b"></span>
+    <div class="lagoon" aria-hidden="true"></div>
+    <main id="lobby">
+      <header>
+        <div class="brand" aria-label="Motion Arcade">
+          <img width="72" height="72" src="./src/mark.svg" alt="" />
+          <div>Motion<br /><b>Arcade</b></div>
         </div>
-        <div class="start-copy">
-          <div class="brand">Hand Focus Fruit Ninja</div>
-          <h1>Play with hand gestures</h1>
-          <p>Slice fruit with one index finger. Camera permission is used for local hand tracking, and there is a surprise reveal at the end.</p>
-          <p class="plays-copy">Plays on this device: <strong id="plays-count">0</strong></p>
-          <div class="model-loader" aria-live="polite">
-            <span class="loader-ring"></span>
-            <span>Preparing hand and face tracking...</span>
-          </div>
-          <div class="score-strip" aria-label="Fruit score values">
-            <div class="score-chip">
-              <img src="/assets/fruit_apple.png" alt="" />
-              <span>Apple</span>
-              <strong>10 pts</strong>
-            </div>
-            <div class="score-chip">
-              <img src="/assets/svg/fruit_orange.svg" alt="" />
-              <span>Orange</span>
-              <strong>20 pts</strong>
-            </div>
-            <div class="score-chip">
-              <img src="/assets/fruit_watermelon.png" alt="" />
-              <span>Watermelon</span>
-              <strong>30 pts</strong>
-            </div>
-          </div>
-          <button id="start-button" type="button">Start Camera</button>
-          <span id="status">Loading trackers...</span>
+        <nav aria-label="Arcade controls">
+          <button class="round" id="sound" title="Sound" aria-label="Mute sound"></button>
+          <button class="round" id="expand" title="Fullscreen" aria-label="Enter fullscreen"></button>
+          <button class="round" id="help" aria-label="How to play" title="How to play">?</button>
+        </nav>
+      </header>
+      <section class="games" aria-labelledby="choose">
+        <h1 id="choose">
+          <i></i><span>Pick your <b>game</b></span
+          ><i></i>
+        </h1>
+        <div class="covers">
+          <button class="cartridge fruit" data-pick="fruit" aria-label="Play Fruit Frenzy">
+            <span class="art"><img alt="" src="./src/art/fruit.webp" fetchpriority="high" /></span>
+            <span class="badge"><i data-icon="trophy"></i><span data-best="fruit">0</span></span>
+            <span class="cover-label"
+              ><strong>Fruit Frenzy</strong
+              ><span class="instruction"><i data-icon="swipe"></i>Swipe to slice</span></span
+            >
+            <span class="yellow play"><i data-icon="play"></i>Play</span>
+          </button>
+          <button class="cartridge sky" data-pick="sky" aria-label="Play Skybound">
+            <span class="art"><img alt="" src="./src/art/sky.webp" fetchpriority="high" /></span>
+            <span class="badge"><i data-icon="trophy"></i><span data-best="sky">0</span></span>
+            <span class="cover-label"
+              ><strong>Skybound</strong
+              ><span class="instruction"
+                ><i data-icon="jump"></i><span id="jump-hint">Move &amp; pinch to jump</span></span
+              ></span
+            >
+            <span class="yellow play"><i data-icon="play"></i>Play</span>
+          </button>
         </div>
+        <fieldset class="controls">
+          <legend>Choose controls</legend>
+          <label
+            ><input type="radio" checked name="control" value="hand" /><span
+              ><i data-icon="hand"></i>Hand tracking</span
+            ></label
+          >
+          <label
+            ><input type="radio" name="control" value="pointer" /><span
+              ><i data-icon="mouse"></i>Mouse / Touch</span
+            ></label
+          >
+        </fieldset>
       </section>
+      <div class="sparkles" aria-hidden="true"></div>
     </main>
-    <script type="module" src="/src/main.js"></script>
+
+    <div id="arena" hidden>
+      <div id="surface"></div>
+      <div class="hud">
+        <div class="stat"><i data-icon="star"></i><b id="score">0</b></div>
+        <div class="stat" id="lives" role="img" aria-label="3 lives"></div>
+        <div class="stat" id="metric"></div>
+        <button id="pause" class="round" aria-label="Pause game"><i data-icon="pause"></i></button>
+      </div>
+      <div id="distance" hidden><div></div></div>
+      <div id="tip"></div>
+      <div id="hand-indicator" hidden><i data-icon="hand"></i><span>Tracking</span></div>
+      <div id="steer" hidden>
+        <button data-axis="-1" aria-label="Move left"><i data-icon="left"></i></button>
+        <button data-axis="1" aria-label="Move right"><i data-icon="right"></i></button>
+        <button id="leap" aria-label="Jump"><i data-icon="up"></i></button>
+      </div>
+      <strong id="count" hidden></strong>
+    </div>
+    <video id="camera" autoplay playsinline muted aria-hidden="true"></video>
+    <dialog id="panel" aria-labelledby="panel-title">
+      <button id="close" class="round" aria-label="Close"><i data-icon="x"></i></button>
+      <div id="sheet"></div>
+    </dialog>
+    <noscript>Enable JavaScript to play Motion Arcade.</noscript>
+    <script type="module" src="./src/main.js"></script>
   </body>
 </html>

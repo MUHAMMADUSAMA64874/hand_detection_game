@@ -1,0 +1,369 @@
+#panel {
+  box-sizing: border-box;
+  width: min(440px, 94vw);
+  max-width: 96vw;
+  max-height: 92dvh;
+  overscroll-behavior: contain;
+  text-align: center;
+  border: 4px solid var(--ink);
+  color: var(--ink);
+  border-radius: 30px;
+  background: linear-gradient(#fff 0%, #eaf7ff 100%);
+  box-shadow:
+    inset 0 -6px #bee1fb,
+    0 7px var(--ink),
+    0 20px 60px #05154077;
+  padding: 0;
+  overflow: auto;
+}
+#panel::backdrop {
+  background: #031b43a3;
+  backdrop-filter: blur(7px);
+}
+body:has(dialog[open]),
+body:has(#arena:not([hidden])) {
+  overflow: hidden;
+}
+#sheet {
+  display: grid;
+  padding: 30px 24px 24px;
+  gap: 18px;
+  line-height: 1.42;
+  font-weight: 800;
+  font-size: 17px;
+}
+#sheet h2 {
+  font: 400 clamp(28px, 7vw, 36px) / 1.05 var(--chunk);
+  margin: 0 25px;
+}
+#sheet h3 {
+  font: 400 24px/1.1 var(--chunk);
+  color: #0a5db8;
+}
+#sheet .description {
+  padding: 0 5px;
+}
+#sheet .fine {
+  font-size: 14px;
+  line-height: 1.36;
+  font-weight: 800;
+  color: #365981;
+}
+#sheet .error {
+  color: #a11e35;
+}
+#sheet svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2.5;
+}
+#sheet .hero {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: center;
+}
+#sheet .hero canvas {
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+}
+#sheet .hero button {
+  padding: 11px 14px;
+  font-size: 18px;
+}
+#sheet .hero .link {
+  font-size: 14px;
+  padding: 6px;
+}
+#sheet .box {
+  background: #d5efff;
+  padding: 12px;
+  border-radius: 18px;
+  text-align: left;
+}
+#sheet .scorecard {
+  font: 400 27px/1.1 var(--chunk);
+  color: #094e98;
+}
+#sheet .scorecard b {
+  font-weight: 400;
+  display: block;
+  font-size: 56px;
+}
+#sheet .scorecard svg {
+  fill: #ffcf2e;
+}
+#sheet .hand-guide {
+  border-radius: 24px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(#3975d2, #05366e);
+  height: 154px;
+  overflow: hidden;
+  color: white;
+}
+#sheet .hand-guide svg {
+  width: 64px;
+  height: 64px;
+  stroke-width: 1.5;
+}
+#dot {
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  position: absolute;
+  background: #ffe141;
+  box-shadow:
+    0 0 0 3px #fff,
+    0 0 12px #edd64f;
+  transform: translate(-50%, -50%);
+}
+.stack {
+  display: grid;
+  gap: 12px;
+}
+#close {
+  position: absolute;
+  right: 11px;
+  top: 11px;
+  width: 37px;
+  height: 37px;
+  border-width: 2px;
+  background: linear-gradient(#ff784f, #f32449);
+  box-shadow:
+    inset 0 2px #fff6,
+    inset 0 -3px #cc1337,
+    0 2px var(--ink);
+}
+#close svg {
+  filter: none;
+  width: 70%;
+  height: 70%;
+  stroke-width: 3.5;
+}
+#arena,
+#surface,
+#surface canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+}
+#camera {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 2px;
+  height: 2px;
+  opacity: 0;
+  pointer-events: none;
+}
+#surface canvas {
+  display: block;
+}
+.hud {
+  position: absolute;
+  top: max(env(safe-area-inset-top), 18px);
+  left: max(3vw, env(safe-area-inset-left));
+  right: max(3vw, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(6px, 1vw, 16px);
+  pointer-events: none;
+}
+.hud button {
+  pointer-events: auto;
+}
+.stat,
+#hand-indicator,
+#tip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+  font: 400 clamp(18px, 2.5vw, 31px) / 1 var(--chunk);
+  background: #052450ed;
+  border-radius: 50px;
+  border: 2px solid #fff9;
+  box-shadow: 0 4px #07245466;
+  padding: 0.36em 0.66em;
+  text-shadow: 0 2px #031b43;
+  white-space: nowrap;
+}
+.stat b {
+  font-weight: 400;
+}
+.stat svg {
+  width: 1.04em;
+  height: 1.04em;
+  fill: #ffbd0a;
+  stroke: #ffeb72;
+  stroke-width: 1.8;
+}
+#lives {
+  margin-right: auto;
+  gap: 0.13em;
+}
+#lives svg {
+  fill: #fa2757;
+  stroke: #ffc3d0;
+}
+#lives .lost {
+  opacity: 0.27;
+}
+#metric svg {
+  fill: none;
+  stroke: white;
+}
+#metric.urgent {
+  background: #b80e32;
+}
+#distance {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: max(42px, env(safe-area-inset-top));
+  height: 15px;
+  background: #072454bb;
+  border: 2px solid var(--ink);
+  border-radius: 20px;
+  width: 28vw;
+}
+#distance div {
+  height: 100%;
+  background: linear-gradient(#fff482, #ffb20d);
+  border-radius: inherit;
+  transform-origin: left center;
+}
+#count {
+  position: absolute;
+  left: 50%;
+  top: 43%;
+  transform: translate(-50%, -50%) rotate(-4deg);
+  font: 400 clamp(70px, 14vw, 166px) / 1 var(--display);
+  color: var(--sun);
+  filter: drop-shadow(0 0.055em 0 var(--ink));
+}
+#steer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  position: absolute;
+  bottom: max(21px, env(safe-area-inset-bottom));
+  left: max(5vw, env(safe-area-inset-left));
+  right: max(5vw, env(safe-area-inset-right));
+  pointer-events: none;
+}
+#steer button {
+  width: clamp(56px, 15vw, 78px);
+  aspect-ratio: 1;
+  background: #052b60c9;
+  border: 3px solid white;
+  border-radius: 24px;
+  box-shadow: 0 5px 0 #061d42bd;
+  pointer-events: auto;
+  touch-action: none;
+}
+#steer svg {
+  width: 55%;
+  height: 55%;
+  stroke-width: 3.4;
+}
+#steer #leap {
+  margin-left: auto;
+  background: #ffcb23;
+  color: var(--ink);
+  border-color: var(--ink);
+  border-radius: 50%;
+}
+#steer button:active {
+  transform: translateY(4px);
+}
+#tip,
+#hand-indicator {
+  position: absolute;
+  bottom: max(5%, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  font:
+    900 clamp(14px, 1.6vw, 19px) / 1.35 Nunito,
+    sans-serif;
+  padding: 8px 16px;
+  pointer-events: none;
+  max-width: 94vw;
+  text-align: center;
+  white-space: normal;
+}
+#hand-indicator svg {
+  color: #49ffbc;
+  width: 1.3em;
+  height: 1.3em;
+}
+#hand-indicator.lost svg {
+  color: #ffbe1c;
+}
+#arena:has(#steer:not([hidden])) #tip {
+  bottom: 114px;
+}
+@media (max-width: 800px) {
+  #distance {
+    width: 42vw;
+    top: max(76px, calc(env(safe-area-inset-top) + 58px));
+    height: 10px;
+  }
+  #sheet {
+    font-size: 16px;
+    padding: 26px 18px 22px;
+    gap: 15px;
+  }
+  .stat {
+    padding: 0.39em 0.49em;
+  }
+  .hud {
+    top: max(14px, env(safe-area-inset-top));
+  }
+}
+@media (max-height: 500px) {
+  #distance {
+    top: 10px;
+    max-width: 20vw;
+    height: 7px;
+  }
+  .hud {
+    top: max(9px, env(safe-area-inset-top));
+  }
+  #steer button {
+    width: 52px;
+  }
+  #arena:has(#steer:not([hidden])) #tip {
+    bottom: 12px;
+    max-width: 44vw;
+  }
+}
+
+.round i[data-icon],
+#steer i[data-icon] {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#count,
+#distance {
+  pointer-events: none;
+}
+#pause svg {
+  fill: white;
+  stroke-width: 2;
+}
+#panel button:focus-visible {
+  outline: 3px solid #1246a6;
+  outline-offset: 3px;
+  box-shadow: none;
+}
