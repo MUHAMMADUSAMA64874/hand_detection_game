@@ -12,3 +12,8 @@ Thumbs.db
 .DS_Store
 .idea/
 .vscode/
+test-results/
+playwright-report/
+.preview/
+.vercel/
+.env*

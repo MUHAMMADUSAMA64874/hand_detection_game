@@ -1,0 +1,118 @@
+.editor {
+  display: grid;
+  justify-items: stretch;
+  text-align: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.editor [hidden] {
+  display: none !important;
+}
+
+.editor .editor-preview {
+  width: min(190px, 64%, 28dvh);
+  aspect-ratio: 1;
+  margin: 4px auto 2px;
+  overflow: hidden;
+  border-radius: 18px;
+  border: 4px solid #102954;
+  background: linear-gradient(160deg, #8ceffe, #269ce8);
+  box-shadow:
+    0 4px 0 #102954,
+    0 8px 0 #1b65b326;
+}
+
+.editor .editor-preview > * {
+  display: block;
+  position: static;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.editor .editor-preview video {
+  transform: scaleX(-1);
+}
+.editor .editor-preview canvas {
+  cursor: grab;
+  touch-action: none;
+}
+.editor .editor-preview canvas:active {
+  cursor: grabbing;
+}
+.editor .editor-preview:focus-within {
+  outline: 4px solid #ffad12;
+  outline-offset: 3px;
+}
+.editor .editor-status,
+.editor .editor-note {
+  margin: 0;
+  line-height: 1.25;
+}
+.editor .editor-error {
+  color: #ad2145;
+}
+.editor .editor-note {
+  font-size: 13px;
+}
+.editor .editor-zoom {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-weight: 900;
+}
+.editor .editor-zoom input {
+  accent-color: #146fc9;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.editor .editor-sources {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.editor .editor-sources .secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  padding-inline: 4px;
+  font-size: clamp(13px, 3.8vw, 16px);
+  line-height: 1.1;
+}
+
+.editor .editor-sources svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.editor .editor-action {
+  width: 100%;
+}
+.editor .editor-cancel {
+  justify-self: center;
+  min-height: 34px;
+  padding-block: 0;
+}
+
+@media (max-height: 630px) {
+  .editor.stack {
+    gap: 8px;
+  }
+  .editor .editor-preview {
+    width: min(22dvh, 150px);
+  }
+}
+
+@media (max-width: 350px) {
+  .editor .editor-sources svg {
+    display: none;
+  }
+}

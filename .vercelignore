@@ -1,0 +1,10 @@
+.preview/
+test-results/
+playwright-report/
+node_modules/
+dist/
+docs/
+tests/
+public/assets/
+*.log
+.vc-*/

@@ -1,0 +1,573 @@
+#panel {
+  box-sizing: border-box;
+  width: min(440px, 94vw);
+  max-width: 96vw;
+  max-height: 92dvh;
+  overscroll-behavior: contain;
+  text-align: center;
+  border: 4px solid var(--ink);
+  color: var(--ink);
+  border-radius: 30px;
+  background: linear-gradient(#fff 0%, #eaf7ff 100%);
+  box-shadow:
+    inset 0 -6px #bee1fb,
+    0 7px var(--ink),
+    0 20px 60px #05154077;
+  padding: 0;
+  overflow: auto;
+}
+#panel::backdrop {
+  background: #031b43a3;
+  backdrop-filter: blur(7px);
+}
+body:has(dialog[open]),
+body:has(#arena:not([hidden])) {
+  overflow: hidden;
+}
+#sheet {
+  display: grid;
+  padding: 30px 24px 24px;
+  gap: 18px;
+  line-height: 1.42;
+  font-weight: 800;
+  font-size: 17px;
+}
+#sheet h2 {
+  font: 400 clamp(28px, 7vw, 36px) / 1.05 var(--chunk);
+  margin: 0 25px;
+}
+#sheet h3 {
+  font: 400 24px/1.1 var(--chunk);
+  color: #0a5db8;
+}
+#sheet .description {
+  padding: 0 5px;
+}
+#sheet .fine {
+  font-size: 14px;
+  line-height: 1.36;
+  font-weight: 800;
+  color: #365981;
+}
+#sheet .error {
+  color: #a11e35;
+}
+#sheet svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2.5;
+}
+#sheet .hero {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: center;
+}
+#sheet .hero button {
+  padding: 11px 14px;
+  font-size: 18px;
+}
+#sheet .hero .link {
+  font-size: 14px;
+  padding: 6px;
+}
+#sheet .box {
+  background: #d5efff;
+  padding: 12px;
+  border-radius: 18px;
+  text-align: left;
+}
+#sheet .scorecard {
+  font: 400 27px/1.1 var(--chunk);
+  color: #094e98;
+}
+#sheet .scorecard b {
+  font-weight: 400;
+  display: block;
+  font-size: 56px;
+}
+#sheet .scorecard svg {
+  fill: #ffcf2e;
+}
+#sheet .hand-guide {
+  border-radius: 24px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(#3975d2, #05366e);
+  height: 154px;
+  overflow: hidden;
+  color: white;
+}
+#sheet .hand-guide svg {
+  width: 64px;
+  height: 64px;
+  stroke-width: 1.5;
+}
+#dot {
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  position: absolute;
+  background: #ffe141;
+  box-shadow:
+    0 0 0 3px #fff,
+    0 0 12px #edd64f;
+  transform: translate(-50%, -50%);
+}
+.stack {
+  display: grid;
+  gap: 12px;
+}
+#close {
+  position: absolute;
+  right: 11px;
+  top: 11px;
+  width: 37px;
+  height: 37px;
+  border-width: 2px;
+  background: linear-gradient(#ff784f, #f32449);
+  box-shadow:
+    inset 0 2px #fff6,
+    inset 0 -3px #cc1337,
+    0 2px var(--ink);
+}
+#close svg {
+  filter: none;
+  width: 70%;
+  height: 70%;
+  stroke-width: 3.5;
+}
+#arena,
+#surface,
+#surface canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+}
+#camera {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 2px;
+  height: 2px;
+  opacity: 0;
+  pointer-events: none;
+}
+#surface canvas {
+  display: block;
+}
+.hud {
+  position: absolute;
+  top: max(env(safe-area-inset-top), 18px);
+  left: max(3vw, env(safe-area-inset-left));
+  right: max(3vw, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(6px, 1vw, 16px);
+  pointer-events: none;
+}
+.hud button {
+  pointer-events: auto;
+}
+.stat,
+#hand-indicator,
+#tip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+  font: 400 clamp(18px, 2.5vw, 31px) / 1 var(--chunk);
+  background: #052450ed;
+  border-radius: 50px;
+  border: 2px solid #fff9;
+  box-shadow: 0 4px #07245466;
+  padding: 0.36em 0.66em;
+  text-shadow: 0 2px #031b43;
+  white-space: nowrap;
+}
+.stat b {
+  font-weight: 400;
+}
+.stat svg {
+  width: 1.04em;
+  height: 1.04em;
+  fill: #ffbd0a;
+  stroke: #ffeb72;
+  stroke-width: 1.8;
+}
+#lives {
+  margin-right: auto;
+  gap: 0.13em;
+}
+#lives svg {
+  fill: #fa2757;
+  stroke: #ffc3d0;
+}
+#lives .lost {
+  opacity: 0.27;
+}
+#metric svg {
+  fill: none;
+  stroke: white;
+}
+#metric.urgent {
+  background: #b80e32;
+}
+#distance {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: max(42px, env(safe-area-inset-top));
+  height: 15px;
+  background: #072454bb;
+  border: 2px solid var(--ink);
+  border-radius: 20px;
+  width: 28vw;
+}
+#distance div {
+  height: 100%;
+  background: linear-gradient(#fff482, #ffb20d);
+  border-radius: inherit;
+  transform-origin: left center;
+}
+#count {
+  position: absolute;
+  left: 50%;
+  top: 43%;
+  transform: translate(-50%, -50%) rotate(-4deg);
+  font: 400 clamp(70px, 14vw, 166px) / 1 var(--display);
+  color: var(--sun);
+  filter: drop-shadow(0 0.055em 0 var(--ink));
+}
+#steer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  position: absolute;
+  bottom: max(21px, env(safe-area-inset-bottom));
+  left: max(5vw, env(safe-area-inset-left));
+  right: max(5vw, env(safe-area-inset-right));
+  pointer-events: none;
+}
+#steer button {
+  width: clamp(56px, 15vw, 78px);
+  aspect-ratio: 1;
+  background: #052b60c9;
+  border: 3px solid white;
+  border-radius: 24px;
+  box-shadow: 0 5px 0 #061d42bd;
+  pointer-events: auto;
+  touch-action: none;
+}
+#steer svg {
+  width: 55%;
+  height: 55%;
+  stroke-width: 3.4;
+}
+#steer #leap {
+  margin-left: auto;
+  background: #ffcb23;
+  color: var(--ink);
+  border-color: var(--ink);
+  border-radius: 50%;
+}
+#steer button:active {
+  transform: translateY(4px);
+}
+#tip,
+#hand-indicator {
+  position: absolute;
+  bottom: max(5%, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  font:
+    900 clamp(14px, 1.6vw, 19px) / 1.35 Nunito,
+    sans-serif;
+  padding: 8px 16px;
+  pointer-events: none;
+  max-width: 94vw;
+  text-align: center;
+  white-space: normal;
+}
+#hand-indicator svg {
+  color: #49ffbc;
+  width: 1.3em;
+  height: 1.3em;
+}
+#hand-indicator.lost svg {
+  color: #ffbe1c;
+}
+#arena:has(#steer:not([hidden])) #tip {
+  bottom: 114px;
+}
+@media (max-width: 800px) {
+  #distance {
+    width: 42vw;
+    top: max(76px, calc(env(safe-area-inset-top) + 58px));
+    height: 10px;
+  }
+  #sheet {
+    font-size: 16px;
+    padding: 26px 18px 22px;
+    gap: 15px;
+  }
+  .stat {
+    padding: 0.39em 0.49em;
+  }
+  .hud {
+    top: max(14px, env(safe-area-inset-top));
+  }
+}
+@media (max-height: 500px) {
+  #distance {
+    top: 10px;
+    max-width: 20vw;
+    height: 7px;
+  }
+  .hud {
+    top: max(9px, env(safe-area-inset-top));
+  }
+  #steer button {
+    width: 52px;
+  }
+  #arena:has(#steer:not([hidden])) #tip {
+    bottom: 12px;
+    max-width: 44vw;
+  }
+}
+
+.round i[data-icon],
+#steer i[data-icon] {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#count,
+#distance {
+  pointer-events: none;
+}
+#pause svg {
+  fill: white;
+  stroke-width: 2;
+}
+#panel button:focus-visible {
+  outline: 3px solid #1246a6;
+  outline-offset: 3px;
+  box-shadow: none;
+}
+
+.auto-face,
+#portrait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 2px solid #96c7ea;
+  border-radius: 16px;
+  background: #e0f5ff;
+  text-align: left;
+  font-size: 16px;
+  line-height: 1.25;
+}
+.auto-face {
+  cursor: pointer;
+}
+.auto-face small {
+  display: block;
+  font-weight: 750;
+  color: #39587f;
+  font-size: 13px;
+  margin-top: 4px;
+}
+.auto-face input {
+  width: 22px;
+  height: 22px;
+  accent-color: #0963c8;
+  flex: none;
+}
+#portrait button {
+  padding: 5px;
+}
+#sheet .hand-guide {
+  height: auto;
+  aspect-ratio: 4/3;
+  width: min(100%, 39dvh, 300px);
+  margin: auto;
+}
+#align {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+#dot {
+  pointer-events: none;
+}
+@media (max-height: 680px) {
+  #sheet:has(.auto-face) {
+    gap: 11px;
+    font-size: 15px;
+  }
+}
+
+/* Headings receive programmatic focus when sheets change, not keyboard input. */
+#panel-title:focus {
+  outline: none;
+}
+#sheet .hero {
+  flex-wrap: wrap;
+}
+#sheet .hero canvas,
+#portrait canvas {
+  width: 68px;
+  height: 68px;
+  border: none;
+  border-radius: 0;
+  background: radial-gradient(circle, #82edff, #c1f2ff 65%, transparent 66%);
+}
+#pilot-look {
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(circle, #fff7ad 0 34%, #ffd248 35% 46%, transparent 47%),
+    linear-gradient(150deg, #a5f2ff, #5ebfff);
+  border-radius: 20px;
+  padding: 8px;
+  box-shadow: inset 0 -5px #1a68b538;
+}
+#pilot-look canvas {
+  width: min(142px, 25dvh);
+  height: auto;
+}
+.pilot-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  text-align: left;
+}
+.pilot-fields label {
+  font-size: 14px;
+  font-weight: 900;
+}
+.pilot-fields select {
+  display: block;
+  width: 100%;
+  font: inherit;
+  color: var(--ink);
+  background: white;
+  padding: 9px 6px;
+  border-radius: 12px;
+  border: 2px solid #9acbfa;
+  margin-top: 3px;
+  cursor: pointer;
+}
+.pilot-fields select:focus-visible {
+  outline: 3px solid #125cc7;
+}
+#sheet:has(#pilot-look) {
+  gap: 12px;
+}
+
+/* The blade choice and local trainer share the game setup sheet. */
+#sheet:has(#train) {
+  gap: 13px;
+}
+.blade {
+  display: flex;
+  border: 2px solid #8fc9fb;
+  border-radius: 18px;
+  padding: 5px;
+  background: #ddf2ff;
+  min-width: 0;
+  margin: 0;
+}
+.blade legend {
+  font:
+    900 14px/1.1 Nunito,
+    sans-serif;
+  color: #174b87;
+  padding: 0 8px;
+}
+.blade label {
+  flex: 1;
+  position: relative;
+  cursor: pointer;
+}
+.blade input {
+  opacity: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.blade span {
+  display: block;
+  padding: 10px 0;
+  border-radius: 12px;
+  font-weight: 900;
+}
+.blade :checked + span {
+  background: #0a488f;
+  color: #fff;
+  box-shadow: 0 3px #052d5a;
+}
+.blade :focus-visible + span {
+  outline: 3px solid #e6621f;
+}
+.training-actions {
+  display: flex;
+  gap: 4px 14px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+#sheet .training-actions button {
+  font-size: 15px;
+  padding: 7px 3px;
+}
+#sheet:has(.lesson) {
+  gap: 12px;
+}
+.hand-guide.target::before {
+  content: "";
+  z-index: 1;
+  position: absolute;
+  border-radius: 50%;
+  width: 19%;
+  aspect-ratio: 1;
+  border: 3px dashed white;
+  box-shadow:
+    0 0 0 2px #082a6080,
+    inset 0 0 0 2px #082a6080;
+}
+#step {
+  font-size: 14px;
+  color: #365981;
+  font-weight: 900;
+}
+#hold {
+  width: 90%;
+  height: 16px;
+  accent-color: #009763;
+}
+#sheet:has(.lesson) #status {
+  min-height: 2.85em;
+}
+@media (max-height: 720px) {
+  #sheet:has(#train) {
+    gap: 10px;
+    padding-block: 22px 14px;
+  }
+  #sheet:has(#train) .description {
+    font-size: 15px;
+  }
+}
