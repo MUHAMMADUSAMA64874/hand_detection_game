@@ -84,7 +84,7 @@ for (const fallback of [false, true]) {
     await installCamera(page, "data:image/jpeg;base64," + readFileSync(handPhoto, "base64"), fallback);
     const assets = new Set<string>();
     page.context().on("response", (response) => {
-      if (response.ok() && /\.(wasm|task)$/.test(new URL(response.url()).pathname)) {
+      if (response.ok() && /\.(wasm|task)(\.gz)?$/.test(new URL(response.url()).pathname)) {
         assets.add(response.url());
       }
     });
@@ -102,8 +102,8 @@ for (const fallback of [false, true]) {
     const binary = fallback ? "vision_wasm_internal.wasm" : "vision_wasm_module_internal.wasm";
     expect(assets).toEqual(
       new Set([
-        new URL("models/hand_landmarker.task", page.url()).href,
-        new URL("wasm/" + binary, page.url()).href,
+        new URL("models/hand_landmarker.task.gz", page.url()).href,
+        new URL("wasm/" + binary + ".gz", page.url()).href,
       ]),
     );
   });
@@ -189,8 +189,13 @@ for (const fallback of [false, true]) {
       await page.setViewportSize({ width: 800, height: 520 });
       await installCamera(page, dataURL(handPhoto), fallback, dataURL(portraitFile));
       const requests: string[] = [];
+      const wasm: string[] = [];
+      page.context().on("response", (r) => {
+        if (/\.wasm(\.gz)?$/.test(r.url())) wasm.push(r.url());
+      });
       page.context().on("request", (request) => {
-        if (request.method() !== "GET" || !request.url().startsWith("http://127.0.0.1:4289/"))
+        // Blob URLs refer to decompressed assets in this very page. Validate their origin as well.
+        if (request.method() !== "GET" || new URL(request.url()).origin !== "http://127.0.0.1:4289")
           requests.push(request.url());
       });
       await page.goto("./");
@@ -220,6 +225,7 @@ for (const fallback of [false, true]) {
         /photo|avatar|face|data:image/i,
       );
       expect(requests).toEqual([]);
+      expect(wasm).toHaveLength(1);
     },
   );
 }

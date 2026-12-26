@@ -36,12 +36,9 @@ export function createGestureFilter() {
     // A foreshortened little finger often disappears on a tilted palm.
     // Require the index and at least two other extended fingers.
     const extended = (tip) =>
-      dist(tip, 0) > dist(tip - 2, 0) * 1.12 &&
-      dist(tip, tip - 3) > dist(tip - 2, tip - 3) * 1.34;
+      dist(tip, 0) > dist(tip - 2, 0) * 1.12 && dist(tip, tip - 3) > dist(tip - 2, tip - 3) * 1.34;
     const palm =
-      gap >= 0.5 &&
-      extended(8) &&
-      Number(extended(12)) + Number(extended(16)) + Number(extended(20)) >= 2;
+      gap >= 0.5 && extended(8) && Number(extended(12)) + Number(extended(16)) + Number(extended(20)) >= 2;
     const targetX = clamp((0.89 - points[8].x) / 0.78);
     const targetY = clamp((points[8].y - 0.085) / 0.78);
     const elapsed = time - previous;
@@ -131,7 +128,7 @@ function makeWorker() {
     });
   }
   return {
-    init: (base) => send({ base }, [], 45000),
+    init: (base, assets) => send({ base, assets }, [], 60000),
     read: (frame, time) => send({ frame, time }, [frame], 5000),
     close() {
       settle(aborted());
@@ -143,7 +140,7 @@ function makeWorker() {
 // The caller owns camera permission, playback and track cleanup. The model
 // and worker are only fetched when the player opts into hand controls.
 // frame.time is the video callback timestamp in the performance.now() clock.
-export async function startTracking(video, { onFrame, onError, signal }) {
+export async function startTracking(video, { onFrame, onError, signal, assets }) {
   if (signal?.aborted) throw aborted();
   const base = new URL(import.meta.env.BASE_URL, document.baseURI).href;
   const read = createGestureFilter();
@@ -170,7 +167,7 @@ export async function startTracking(video, { onFrame, onError, signal }) {
     worker = null;
     const { createEngine } = await import("./tracking-engine.js");
     if (stopped) throw aborted();
-    const local = await createEngine(base);
+    const local = await createEngine(base, false, assets);
     if (stopped) {
       local.close();
       throw aborted();
@@ -248,7 +245,7 @@ export async function startTracking(video, { onFrame, onError, signal }) {
     ) {
       try {
         worker = makeWorker();
-        await worker.init(base);
+        await worker.init(base, assets);
       } catch (error) {
         if (stopped) throw error;
         await fallback();

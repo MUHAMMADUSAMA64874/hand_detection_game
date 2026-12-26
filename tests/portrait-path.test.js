@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { faceSquare } from "../src/portrait.js";
+import { faceSquare, hasPicture } from "../src/portrait.js";
 import { createPath } from "../src/swipe-path.js";
 import { createRound } from "../src/fruit.js";
 
@@ -55,4 +55,13 @@ test("A timing break, missing tip and buffer limit never join distant endpoints"
   assert.ok(path.samples.length <= 6);
   path.reset();
   assert.deepEqual(path.samples, []);
+});
+
+test("The avatar guard rejects empty and flat textures", () => {
+  const data = new Uint8ClampedArray(160 * 160 * 4);
+  assert.equal(hasPicture(data), false);
+  data.fill(255);
+  assert.equal(hasPicture(data), false);
+  data[0] = data[1] = data[2] = 80;
+  assert.equal(hasPicture(data), true);
 });

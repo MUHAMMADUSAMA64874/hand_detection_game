@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import { defineConfig } from "vite";
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -24,6 +25,13 @@ export default defineConfig({
         // Keep the original demo and unused v1 media out of the Pages build.
         for (const folder of ["models", "wasm"]) {
           cpSync(resolve("public", folder), resolve(dir, folder), { recursive: true });
+        }
+        for (const path of [
+          "wasm/vision_wasm_module_internal.wasm",
+          "wasm/vision_wasm_internal.wasm",
+          "models/hand_landmarker.task",
+        ]) {
+          writeFileSync(resolve(dir, path + ".gz"), gzipSync(readFileSync(resolve(dir, path)), { level: 7 }));
         }
         const notices = [
           "GSAP | https://gsap.com/standard-license/",

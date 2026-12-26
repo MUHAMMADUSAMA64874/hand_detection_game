@@ -20,11 +20,27 @@ function crop(image, box) {
   const avatar = document.createElement("canvas");
   avatar.width = avatar.height = 160;
   avatar.setAttribute("aria-label", "Your game face");
-  const ctx = avatar.getContext("2d");
+  const ctx = avatar.getContext("2d", { willReadFrequently: true });
   ctx.imageSmoothingQuality = "high";
   ctx.setTransform(-1, 0, 0, 1, 160, 0);
   ctx.drawImage(image, box.x, box.y, box.side, box.side, 0, 0, 160, 160);
-  return avatar;
+  // Flush before releasing the camera frame. A lost canvas can otherwise
+  // produce a transparent or uniform texture despite a valid detection.
+  const pixels = ctx.getImageData(0, 0, 160, 160).data;
+  return hasPicture(pixels) ? avatar : null;
+}
+
+export function hasPicture(pixels) {
+  let low = 255,
+    high = 0;
+  for (let i = 0; i < pixels.length; i += 16) {
+    if (pixels[i + 3] < 200) continue;
+    const value = (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3;
+    low = Math.min(value, low);
+    high = Math.max(value, high);
+    if (high - low > 12) return true;
+  }
+  return false;
 }
 
 function cancelled() {
@@ -33,7 +49,7 @@ function cancelled() {
 
 // Use a short-lived worker during calibration only. The main thread keeps the
 // precise image that was inspected, so movement can't shift the resulting crop.
-function detectorWorker(base, signal) {
+function detectorWorker(base, signal, assets) {
   const worker = new Worker(new URL("./portrait-worker.js", import.meta.url), { type: "module" });
   let rejectPending;
   const close = () => {
@@ -64,15 +80,16 @@ function detectorWorker(base, signal) {
   }
   return {
     close,
-    start: () => send({ base }),
+    start: () => send({ base, assets }),
     async detect(canvas) {
-      const frame = await createImageBitmap(canvas);
+      const snapshot = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+      const frame = await createImageBitmap(snapshot);
       return send({ frame }, [frame]);
     },
   };
 }
 
-async function createDetector(base, signal) {
+async function createDetector(base, signal, assets) {
   if (
     typeof Worker === "function" &&
     typeof OffscreenCanvas === "function" &&
@@ -80,7 +97,7 @@ async function createDetector(base, signal) {
   ) {
     let thread;
     try {
-      thread = detectorWorker(base, signal);
+      thread = detectorWorker(base, signal, assets);
       await thread.start();
       return thread;
     } catch {
@@ -90,16 +107,16 @@ async function createDetector(base, signal) {
   if (signal.aborted) throw cancelled();
   const { loadDetector } = await import("./face-engine.js");
   if (signal.aborted) throw cancelled();
-  return loadDetector(base, false);
+  return loadDetector(base, false, assets);
 }
 
-export async function gameFace(video, signal, notify) {
+export async function gameFace(video, signal, notify, assets) {
   const base = new URL(import.meta.env.BASE_URL, document.baseURI).href;
   const captured = document.createElement("canvas");
-  const ctx = captured.getContext("2d");
-  const detector = await createDetector(base, signal);
+  const ctx = captured.getContext("2d", { willReadFrequently: true });
+  const detector = await createDetector(base, signal, assets);
   try {
-    for (let n = 0; n < 10 && !signal.aborted; n++) {
+    for (let n = 0; n < 16 && !signal.aborted; n++) {
       const width = video.videoWidth,
         height = video.videoHeight;
       if (!width || !height || video.readyState < 2) break;
@@ -109,7 +126,8 @@ export async function gameFace(video, signal, notify) {
       const boxes = await detector.detect(captured);
       if (signal.aborted) return;
       const box = faceSquare(boxes, width, height);
-      if (box) return crop(captured, box);
+      const photo = box && crop(captured, box);
+      if (photo) return photo;
       notify(
         boxes.length > 1 ? "Only one person in frame, please." : "Look at the camera for your hero photo.",
       );

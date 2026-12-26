@@ -1,3 +1,4 @@
+import { prepareVision } from "./vision-assets.js";
 import "./styles.css";
 import "./play.css";
 import {
@@ -230,13 +231,14 @@ function failed(message) {
 }
 // Share the hand camera stream. No second permission request or face
 // inference in the render loop. A manual photo always takes priority.
-function prepareHero(signal) {
+function prepareHero(signal, assets) {
   const row = $("#portrait");
   if (!row) return null;
   const local = new AbortController();
   const cancel = () => local.abort();
   signal.addEventListener("abort", cancel, { once: true });
   const progress = $("#portrait-note");
+  progress.textContent = "Look at the camera for your hero photo.";
   const skip = $("#skip-photo");
   let done = false;
   function finish(photo) {
@@ -261,7 +263,7 @@ function prepareHero(signal) {
       skip.hidden = true;
     }
   }
-  const timer = setTimeout(() => finish(null), 12500);
+  const timer = setTimeout(() => finish(null), 60000);
   local.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
   skip.onclick = () => {
     autoFace = false;
@@ -270,9 +272,14 @@ function prepareHero(signal) {
   import("./portrait.js")
     .then(({ gameFace }) => {
       if (local.signal.aborted) return;
-      return gameFace(video, local.signal, (text) => {
-        if (!done && !signal.aborted) progress.textContent = text;
-      });
+      return gameFace(
+        video,
+        local.signal,
+        (text) => {
+          if (!done && !signal.aborted) progress.textContent = text;
+        },
+        assets,
+      );
     })
     .then(finish, () => finish(null));
   return () => done;
@@ -312,16 +319,27 @@ async function begin() {
     dot = $("#dot");
   try {
     if (!(await camera.start(640, 480)) || signal.aborted) return;
-    $("#align").srcObject = video.srcObject;
-    const portraitReady = prepareHero(signal);
     const fault = () => {
       if (!signal.aborted) failed("The camera stopped. Reconnect it or play without camera.");
     };
     video.srcObject.getVideoTracks()[0].addEventListener("ended", fault, { signal });
+    $("#align").srcObject = video.srcObject;
+    message.textContent = "Loading local camera controls… The first run may take a moment.";
+    if (needsPhoto) {
+      $("#portrait-note").textContent = "Preparing your hero…";
+      $("#skip-photo").onclick = () => {
+        autoFace = false;
+        $("#portrait").remove();
+      };
+    }
+    const assets = await prepareVision(signal);
+    if (signal.aborted) return;
+    const portraitReady = prepareHero(signal, assets);
     message.textContent = "Getting the hand tracker ready…";
     let palmSince,
       lastPalm = -Infinity;
     await startTracking(video, {
+      assets,
       signal,
       onError: fault,
       onFrame(frame) {
