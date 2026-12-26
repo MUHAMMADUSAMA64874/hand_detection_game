@@ -1,3 +1,5 @@
+import { pilotStyle } from "./pilot.js";
+
 // Work in source pixels so that a portrait camera and a landscape webcam
 // both produce a square, undistorted headshot. Avoid choosing a bystander.
 export function faceSquare(boxes, w, h) {
@@ -16,10 +18,9 @@ export function faceSquare(boxes, w, h) {
   };
 }
 
-function crop(image, box) {
+function crop(image, box, points = []) {
   const avatar = document.createElement("canvas");
   avatar.width = avatar.height = 160;
-  avatar.setAttribute("aria-label", "Your game face");
   const ctx = avatar.getContext("2d", { willReadFrequently: true });
   ctx.imageSmoothingQuality = "high";
   ctx.setTransform(-1, 0, 0, 1, 160, 0);
@@ -27,7 +28,13 @@ function crop(image, box) {
   // Flush before releasing the camera frame. A lost canvas can otherwise
   // produce a transparent or uniform texture despite a valid detection.
   const pixels = ctx.getImageData(0, 0, 160, 160).data;
-  return hasPicture(pixels) ? avatar : null;
+  avatar.width = avatar.height = 0;
+  if (!hasPicture(pixels)) return null;
+  const mirrored = points.map(({ x, y }) => ({
+    x: 1 - (x * image.width - box.x) / box.side,
+    y: (y * image.height - box.y) / box.side,
+  }));
+  return pilotStyle(pixels, mirrored);
 }
 
 export function hasPicture(pixels) {
@@ -126,10 +133,10 @@ export async function gameFace(video, signal, notify, assets) {
       const boxes = await detector.detect(captured);
       if (signal.aborted) return;
       const box = faceSquare(boxes, width, height);
-      const photo = box && crop(captured, box);
-      if (photo) return photo;
+      const style = box && crop(captured, box, boxes[0].points);
+      if (style) return style;
       notify(
-        boxes.length > 1 ? "Only one person in frame, please." : "Look at the camera for your hero photo.",
+        boxes.length > 1 ? "Only one person in frame, please." : "Look at the camera to make your cartoon.",
       );
       await new Promise((resolve) => setTimeout(resolve, 180));
     }

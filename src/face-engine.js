@@ -13,8 +13,11 @@ export async function loadDetector(base, inWorker, assets) {
     detect(frame) {
       return detector
         .detect(frame)
-        .detections.map((item) => item.boundingBox)
-        .filter(Boolean);
+        .detections.filter((item) => item.boundingBox)
+        .map(({ boundingBox, keypoints }) => ({
+          ...boundingBox,
+          points: keypoints.slice(0, 4).map(({ x, y }) => ({ x, y })),
+        }));
     },
     close() {
       detector.close();

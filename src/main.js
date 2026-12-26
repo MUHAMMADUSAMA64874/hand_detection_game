@@ -17,6 +17,7 @@ import {
 import { createCameraSession } from "./camera-session.js";
 import { startTracking } from "./tracking.js";
 import { mountEditor } from "./avatar.js";
+import { loadStyle, saveStyle, pilotStyle, choices, drawPilot } from "./pilot.js";
 import { controls } from "./controls.js";
 
 const lobby = $("#lobby"),
@@ -36,7 +37,72 @@ let phase = "menu",
   hand = true,
   game,
   avatar;
-let autoFace = true;
+let autoFace = read("auto-face") !== "off";
+// Only the cartoon settings survive a visit. No crop or facial landmarks.
+let pilot = loadStyle();
+let remembered = true;
+if (pilot) avatar = drawPilot(pilot);
+function setCapture(enabled) {
+  autoFace = enabled;
+  write("auto-face", enabled ? "on" : "off");
+}
+function keepPilot(style) {
+  pilot = style;
+  avatar = style ? drawPilot(style) : null;
+  remembered = saveStyle(style);
+  if (!style) setCapture(false);
+}
+
+function customize() {
+  const next = { ...pilot };
+  const labels = {
+    cut: "Hair",
+    color: "Hair color",
+    tone: "Skin tone",
+    beard: "Facial hair",
+    specs: "Glasses",
+    mood: "Expression",
+  };
+  const fields = Object.entries(labels)
+    .map(
+      ([k, label]) =>
+        "<label>" +
+        label +
+        '<select name="' +
+        k +
+        '">' +
+        choices[k]
+          .map(
+            (value, i) =>
+              '<option value="' + i + '"' + (next[k] === i ? " selected" : "") + ">" + value + "</option>",
+          )
+          .join("") +
+        "</select></label>",
+    )
+    .join("");
+  dialog(
+    "Edit hero",
+    '<div id="pilot-look"></div><div class="pilot-fields">' +
+      fields +
+      "</div>" +
+      button("save-look", "Save hero") +
+      button("new-photo", "Use another photo", "photo", "secondary") +
+      button("cancel-look", "Cancel", "", "link"),
+    showSetup,
+  );
+  $("#pilot-look").replaceChildren(drawPilot(next));
+  $(".pilot-fields").onchange = ({ target }) => {
+    next[target.name] = Number(target.value);
+    $("#pilot-look").replaceChildren(drawPilot(next));
+  };
+  $("#save-look").onclick = () => {
+    keepPilot(next);
+    showSetup();
+  };
+  $("#cancel-look").onclick = () => showSetup();
+  $("#new-photo").onclick = editor;
+}
+
 let capture,
   closeEditor,
   onDismiss,
@@ -115,8 +181,6 @@ function releaseGame() {
 function home() {
   stop();
   releaseGame();
-  avatar = null;
-  autoFace = true;
   phase = "menu";
   lobby.hidden = false;
   hide();
@@ -142,8 +206,8 @@ $("#help").onclick = () => {
   dialog(
     "How to play",
     '<div class="box"><h3>Fruit Frenzy</h3>Slice with your fingertip, mouse or touch. Chain fruit for extra points. Bombs cost a life.</div>' +
-      '<div class="box"><h3>Skybound</h3>Move your hand to run. Pinch to jump. You can also use arrows and Space, or tap the on-screen controls. Add your photo to play as yourself.</div>' +
-      '<p class="fine">Pause with P or Esc. Camera frames and photos stay on this device. Only scores and sound settings are saved.</p>' +
+      '<div class="box"><h3>Skybound</h3>Move your hand to run. Pinch to jump. You can also use arrows and Space, or tap the on-screen controls. Create a cartoon pilot from one photo.</div>' +
+      '<p class="fine">Pause with P or Esc. Photos stay in memory during setup. Only cartoon settings, preferences and scores are saved in this browser.</p>' +
       button("ok", "Got it"),
   );
   $("#ok").onclick = home;
@@ -163,7 +227,9 @@ function editor() {
   dialog("Make your hero", '<div id="edit"></div>', showSetup);
   closeEditor = mountEditor($("#edit"), {
     onSave: (photo) => {
-      avatar = photo;
+      const pixels = photo.getContext("2d").getImageData(0, 0, 160, 160).data;
+      keepPilot(pilotStyle(pixels));
+      photo.width = photo.height = 0;
       showSetup();
     },
     onCancel: showSetup,
@@ -173,16 +239,19 @@ function showSetup(error = "") {
   phase = "setup";
   const hero =
     '<div class="hero">' +
-    button("photo", avatar ? "Change photo" : "Make your hero", "photo", "secondary") +
+    button("photo", avatar ? "Edit hero" : "Make your hero", "photo", "secondary") +
     (avatar ? button("remove", "Remove", "", "link") : "") +
     "</div>";
   dialog(
     names[selected],
     (sky() ? hero : "") +
+      (sky() && avatar && !remembered
+        ? '<p class="fine">Storage unavailable. Your hero will last for this tab.</p>'
+        : "") +
       (sky() && hand && !avatar
         ? '<label class="auto-face"><input id="auto-face" type="checkbox" ' +
           (autoFace ? "checked" : "") +
-          "><span>Use my face on the hero<small>Take one local photo during camera setup.</small></span></label>"
+          "><span>Use my face on the hero<small>Make a cartoon once. Only its style is saved here.</small></span></label>"
         : "") +
       '<p class="description">' +
       instructions() +
@@ -200,16 +269,15 @@ function showSetup(error = "") {
       "</div>",
   );
   if (sky()) {
-    $("#photo").onclick = editor;
+    $("#photo").onclick = avatar ? customize : editor;
     if ($("#auto-face"))
       $("#auto-face").onchange = (e) => {
-        autoFace = e.target.checked;
+        setCapture(e.target.checked);
       };
     if (avatar) {
       $(".hero").prepend(avatar);
       $("#remove").onclick = () => {
-        avatar = null;
-        autoFace = false;
+        keepPilot(null);
         showSetup();
       };
     }
@@ -238,24 +306,25 @@ function prepareHero(signal, assets) {
   const cancel = () => local.abort();
   signal.addEventListener("abort", cancel, { once: true });
   const progress = $("#portrait-note");
-  progress.textContent = "Look at the camera for your hero photo.";
+  progress.textContent = "Look at the camera to make your cartoon.";
   const skip = $("#skip-photo");
   let done = false;
-  function finish(photo) {
+  function finish(style) {
     if (done || signal.aborted) return;
     done = true;
     clearTimeout(timer);
     cancel();
     signal.removeEventListener("abort", cancel);
-    if (photo) {
-      avatar = photo;
-      row.prepend(photo);
-      progress.textContent = "Your game face is ready!";
+    if (style) {
+      keepPilot(style);
+      row.prepend(avatar);
+      progress.textContent = remembered
+        ? "Hero saved! Show your palm to play."
+        : "Your hero is ready for this tab.";
       skip.textContent = "Remove";
       skip.onclick = () => {
-        avatar = null;
-        autoFace = false;
-        photo.remove();
+        avatar.remove();
+        keepPilot(null);
         row.hidden = true;
       };
     } else {
@@ -266,7 +335,7 @@ function prepareHero(signal, assets) {
   const timer = setTimeout(() => finish(null), 60000);
   local.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
   skip.onclick = () => {
-    autoFace = false;
+    setCapture(false);
     finish(null);
   };
   import("./portrait.js")
@@ -296,14 +365,15 @@ async function begin() {
   dialog(
     "Hand tracking",
     '<div class="hand-guide">' +
-      '<video id="align" muted playsinline autoplay aria-label="Mirrored camera preview"></video>' +
+      icon("camera") +
+      '<video id="align" hidden muted playsinline autoplay aria-label="Mirrored camera preview"></video>' +
       '<span id="dot" hidden></span></div>' +
       (needsPhoto
-        ? '<div id="portrait" role="status"><span id="portrait-note">Look at the camera for your hero photo.</span>' +
+        ? '<div id="portrait" role="status" hidden><span id="portrait-note">Preparing your hero…</span>' +
           button("skip-photo", "Skip", "", "link") +
           "</div>"
         : "") +
-      '<p id="status" role="status">Allow camera access to get started.</p>' +
+      '<p id="status" role="status">Choose <strong>Allow</strong> in your browser’s camera prompt to see your preview.</p>' +
       button("fallback", "Play without camera", "mouse", "secondary"),
     () => {
       stop();
@@ -323,12 +393,14 @@ async function begin() {
       if (!signal.aborted) failed("The camera stopped. Reconnect it or play without camera.");
     };
     video.srcObject.getVideoTracks()[0].addEventListener("ended", fault, { signal });
+    $(".hand-guide [data-icon]").remove();
     $("#align").srcObject = video.srcObject;
+    $("#align").hidden = false;
     message.textContent = "Loading local camera controls… The first run may take a moment.";
     if (needsPhoto) {
-      $("#portrait-note").textContent = "Preparing your hero…";
+      $("#portrait").hidden = false;
       $("#skip-photo").onclick = () => {
-        autoFace = false;
+        setCapture(false);
         $("#portrait").remove();
       };
     }
@@ -387,7 +459,7 @@ async function launch() {
       const canvas = document.createElement("canvas");
       canvas.setAttribute("aria-label", names[selected]);
       surface.replaceChildren(canvas);
-      const next = await module.createGame({ canvas, avatar, sound });
+      const next = await module.createGame({ canvas, avatar: sky() ? avatar : null, sound });
       if (generation !== id) {
         next.dispose();
         return;

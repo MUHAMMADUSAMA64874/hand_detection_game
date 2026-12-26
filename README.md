@@ -1,6 +1,6 @@
 # Motion Arcade · v2
 
-[Play Motion Arcade](https://handdetectiongamecamera.vercel.app/) · Slice fruit with your fingertip or jump across floating islands as a hero wearing your own photo. Both games run in a browser. You can play with a camera, mouse or touchscreen.
+[Play Motion Arcade](https://handdetectiongamecamera.vercel.app/) · Slice fruit with your fingertip or jump across floating islands as a cartoon pilot styled from your photo. Both games run in a browser. You can play with a camera, mouse or touchscreen.
 
 ![Motion Arcade game selection](docs/arcade.jpg)
 
@@ -13,7 +13,7 @@
 
 <p><img width="49%" alt="Fruit Frenzy combo" src="docs/fruit.jpg"> <img width="49%" alt="Skybound at the first island" src="docs/skybound.jpg"></p>
 
-Select **Play** and **Enable camera**, then hold an open palm in view for half a second. For Skybound, jump near the white arrows and land on bugs from above. To play as yourself, leave **Use my face on the hero** checked in Skybound. Face the camera until the photo appears, then raise your palm. The game uses the same camera for your hand. Uncheck the option or press **Skip** to use the standard hero. **Make your hero** still lets you upload a photo or crop a selfie manually.
+Select **Play** and **Enable camera**, then hold an open palm in view for half a second. For Skybound, jump near the white arrows and land on bugs from above. To play as yourself, leave **Use my face on the hero** checked in Skybound. Choose Allow in the browser once prompted. Look at the camera until your cartoon appears, then raise your palm. The game uses the same camera for your hand. Uncheck the option or press **Skip** to use the standard hero. **Edit hero** changes the haircut, hair color, facial hair, skin tone, glasses and expression without another photo. **Make your hero** accepts a local picture or a manually cropped selfie. Keep your eyes just above the center of a manual crop.
 
 Pause with **P**, **Esc** or the pause button. If tracking is lost, play pauses and you can switch to mouse or touch. The trophy on each card shows your best completed score on this browser.
 
@@ -32,8 +32,8 @@ Open [the local arcade](http://127.0.0.1:4186/hand_detection_game/). On Windows,
 ## Camera and privacy
 
 - The camera requires a secure browser context such as HTTPS or localhost. **Play without camera** is available even when permission is denied.
-- Hand tracking and selfie capture request video only. Frames, landmarks and the cropped photo stay in the browser. Returning to the game menu clears the optional avatar. Scores and mute preference use local storage.
-- Automatic portraits use a single-person crop during setup. The face detector stops before gameplay. If it cannot isolate one face in time, the default character remains available.
+- Hand tracking and selfie capture request video only. Frames, landmarks and the cropped photo stay in the browser. Only the cartoon's ten cosmetic choices are saved with preferences and scores in browser storage. Skybound restores them across games and reloads on the same origin. **Remove** clears the saved appearance and disables automatic capture until re-enabled. If browser storage is blocked, the cartoon lasts for the current tab session only. Browser camera permissions for hand control are separate.
+- Automatic portraits use the eye and mouth positions in a single-person crop to sample colors and choose hand-drawn features during setup. The result is an approximation and lighting can affect it. The temporary images and positions are discarded. The face detector stops before gameplay. If it cannot isolate one face in time, the default character remains available.
 - Pausing releases the camera. Resuming with hand controls starts calibration again. Closing the selfie preview, hiding the page or leaving a round also releases capture.
 
 ## Performance and static hosting

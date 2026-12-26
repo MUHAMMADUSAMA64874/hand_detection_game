@@ -23,7 +23,7 @@ export function mountEditor(root, { onSave, onCancel }) {
         <video hidden muted playsinline aria-label="Selfie preview"></video>
         <canvas hidden tabindex="0" role="img" aria-label="Photo crop. Drag or use arrow keys to reposition." width="320" height="320"></canvas>
       </div>
-      <p class="fine editor-status" role="status">Use a photo or a selfie for your hero.</p>
+      <p class="fine editor-status" role="status">Choose a photo or selfie to make a cartoon.</p>
       <label class="editor-zoom" hidden>Zoom <input type="range" min="1" max="4" step="0.01" value="1"></label>
       <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" hidden aria-label="Local photo">
       <div class="editor-sources">
@@ -31,7 +31,7 @@ export function mountEditor(root, { onSave, onCancel }) {
         <button type="button" class="secondary" data-source="camera"></button>
       </div>
       <button type="button" class="yellow editor-action" hidden></button>
-      <p class="fine editor-note">Your photo stays on this device.</p>
+      <p class="fine editor-note">Only the cartoon settings are saved here.</p>
       <button type="button" class="link editor-cancel">Cancel</button>
     </div>`;
 
@@ -49,7 +49,7 @@ export function mountEditor(root, { onSave, onCancel }) {
   const listeners = new AbortController();
   const listen = (target, event, fn) => target.addEventListener(event, fn, { signal: listeners.signal });
   const initial = status.textContent;
-  const hint = "Drag your photo or use arrow keys to line it up.";
+  const hint = "Center your face in the square, with eyes just above the middle.";
   let mode, source, centerX, centerY, drag, pendingURL;
   let generation = 0;
   let closed = false;

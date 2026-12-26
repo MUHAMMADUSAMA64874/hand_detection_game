@@ -80,7 +80,9 @@ test("Fruit Frenzy slices, pauses, ends after 60 seconds, saves the best and res
   await page.reload();
   await expect(page.locator("[data-best=fruit]")).toHaveText(String(points));
 });
-test("WebGL Skybound renders a local photo and releases it on return to the menu", async ({ page }) => {
+test("WebGL Skybound remembers a cartoon from a manual crop and lets the player remove it", async ({
+  page,
+}) => {
   test.setTimeout(45000);
   await page.setViewportSize({ width: 900, height: 540 });
   await page.goto("./");
@@ -104,6 +106,15 @@ test("WebGL Skybound renders a local photo and releases it on return to the menu
   await button(page, "Pause game").click();
   await button(page, "Game menu").click();
   await play(page, "Skybound");
+  await expect(button(page, "Edit hero")).toBeVisible();
+  await button(page, "Edit hero").click();
+  await page.getByLabel("Facial hair").selectOption({ label: "Full" });
+  await button(page, "Save hero").click();
+  await expect(page.locator(".hero canvas")).toBeVisible();
+  await button(page, "Edit hero").click();
+  await expect(page.getByLabel("Facial hair")).toHaveValue("2");
+  await button(page, "Cancel").click();
+  await button(page, "Remove").click();
   await expect(button(page, "Make your hero")).toBeVisible();
   await expect(page.locator(".hero canvas")).toHaveCount(0);
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes("avatar")))).toEqual(
@@ -122,6 +133,25 @@ async function noWebGL(page: Page) {
     } as typeof get;
   });
 }
+test("Canvas Skybound reuses a cartoon after returning to the menu", async ({ page }) => {
+  await noWebGL(page);
+  await page.goto("./");
+  await pointer(page);
+  await play(page, "Skybound");
+  await button(page, "Make your hero").click();
+  await page
+    .locator("input[type=file]")
+    .setInputFiles(fileURLToPath(new URL("../src/art/fruit.webp", import.meta.url)));
+  await button(page, "Save avatar").click();
+  for (let i = 0; i < 2; i++) {
+    await button(page, "Start game").click();
+    await expect(page.locator("#surface canvas")).toBeVisible();
+    await button(page, "Pause game").click();
+    await button(page, "Game menu").click();
+    await play(page, "Skybound");
+    await expect(page.locator(".hero canvas")).toHaveAttribute("width", "160");
+  }
+});
 test("Fallback Skybound keeps mouse steering while Space jumps, then handles loss and replay", async ({
   page,
 }) => {

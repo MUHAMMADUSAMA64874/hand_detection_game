@@ -176,56 +176,110 @@ const portraitFile =
   fileURLToPath(new URL("../node_modules/.tracking-checks/portrait.jpg", import.meta.url));
 const dataURL = (file: string) => "data:image/jpeg;base64," + readFileSync(file, "base64");
 
+// Compare the rendered result across reloads without writing any image to test reports.
+async function pilotPixels(canvas: HTMLCanvasElement) {
+  const { width, height } = canvas;
+  const bytes = canvas.getContext("2d")!.getImageData(0, 0, width, height).data;
+  const alpha = (x: number, y: number) => bytes[(y * width + x) * 4 + 3];
+  return {
+    width,
+    height,
+    corners: [alpha(0, 0), alpha(159, 0), alpha(0, 159), alpha(159, 159)],
+    center: alpha(80, 80),
+    digest: Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)))),
+  };
+}
+
 for (const fallback of [false, true]) {
   test(
-    "Skybound takes one face crop and starts on a palm with the same stream via " +
+    "Skybound makes a cartoon once, restores it for a palm-only start and remembers removal via " +
       (fallback ? "fallback" : "worker"),
     async ({ page }) => {
       test.skip(
         !existsSync(handPhoto) || !existsSync(portraitFile),
         "Set FACE_TEST_IMAGE and HAND_TEST_IMAGE for end-to-end inference.",
       );
-      test.setTimeout(85000);
+      test.setTimeout(120000);
       await page.setViewportSize({ width: 800, height: 520 });
       await installCamera(page, dataURL(handPhoto), fallback, dataURL(portraitFile));
       const requests: string[] = [];
       const wasm: string[] = [];
+      const faceRequests: string[] = [];
       page.context().on("response", (r) => {
         if (/\.wasm(\.gz)?$/.test(r.url())) wasm.push(r.url());
       });
       page.context().on("request", (request) => {
+        if (/blaze_face|portrait-worker/.test(request.url())) faceRequests.push(request.url());
         // Blob URLs refer to decompressed assets in this very page. Validate their origin as well.
         if (request.method() !== "GET" || new URL(request.url()).origin !== "http://127.0.0.1:4289")
           requests.push(request.url());
       });
+      const skybound = page.getByRole("button", { name: "Play Skybound" });
+      const enable = page.getByRole("button", { name: "Enable camera" });
+      const playAndExit = async () => {
+        await expect(page.locator("#arena")).toBeVisible({ timeout: 45000 });
+        await checkCamera(page, "live");
+        await page.locator("#pause").click();
+        await checkCamera(page, "ended");
+        await page.getByRole("button", { name: "Game menu" }).click();
+      };
       await page.goto("./");
-      await page.getByRole("button", { name: "Play Skybound" }).click();
+      await skybound.click();
       await expect(page.getByRole("checkbox", { name: /Use my face/ })).toBeChecked();
       await checkCamera(page);
-      await page.getByRole("button", { name: "Enable camera" }).click();
-      const photo = page.locator("#portrait canvas");
-      await expect(photo).toBeVisible({ timeout: 30000 });
-      await expect(photo).toHaveAttribute("width", "160");
-      await expect(photo).toHaveAttribute("height", "160");
-      expect(
-        await photo.evaluate(
-          (c: HTMLCanvasElement) => new Set(c.getContext("2d")!.getImageData(0, 0, 160, 160).data).size,
-        ),
-      ).toBeGreaterThan(80);
+      await enable.click();
+      const cartoon = page.locator("#portrait canvas");
+      await expect(cartoon).toBeVisible({ timeout: 30000 });
+      const original = await cartoon.evaluate(pilotPixels);
+      expect(original).toMatchObject({ width: 160, height: 160, corners: [0, 0, 0, 0], center: 255 });
       await checkCamera(page, "live");
       await page.evaluate(() => {
         window.mockCamera.showPalm = true;
       });
-      await expect(page.locator("#arena")).toBeVisible({ timeout: 45000 });
-      await checkCamera(page, "live");
-      await page.locator("#pause").click();
-      await checkCamera(page, "ended");
-      await page.getByRole("button", { name: "Game menu" }).click();
-      expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toMatch(
-        /photo|avatar|face|data:image/i,
-      );
-      expect(requests).toEqual([]);
+      await playAndExit();
       expect(wasm).toHaveLength(1);
+      expect(faceRequests.some((url) => url.includes("blaze_face"))).toBe(true);
+      faceRequests.length = 0;
+      const storage = await page.evaluate(() => {
+        const saved = JSON.parse(localStorage.getItem("motion.pilot.v1") ?? "{}");
+        return {
+          saved: Object.keys(saved).length > 0 && Object.values(saved).every(Number.isInteger),
+          bytes: new Blob([JSON.stringify(localStorage)]).size,
+          image: /data:image|base64,|blob:|iVBORw0KGgo|\/9j\/|UklGR/i.test(JSON.stringify(localStorage)),
+        };
+      });
+      expect(storage.saved).toBe(true);
+      expect(storage.bytes).toBeLessThan(2048);
+      expect(storage.image).toBe(false);
+
+      // A fresh document has no in-memory avatar. Only the palm fixture is visible this time.
+      await page.reload();
+      await skybound.click();
+      const restored = page.locator(".hero canvas");
+      await expect(restored).toBeVisible();
+      await expect(page.getByRole("button", { name: "Edit hero" })).toBeVisible();
+      expect(await restored.evaluate(pilotPixels)).toEqual(original);
+      await expect(page.locator("#auto-face")).toHaveCount(0);
+      await checkCamera(page);
+      await page.evaluate(() => {
+        window.mockCamera.showPalm = true;
+      });
+      await enable.click();
+      await expect(page.locator("#portrait")).toHaveCount(0);
+      await playAndExit();
+      expect(faceRequests).toEqual([]);
+
+      await skybound.click();
+      await page.getByRole("button", { name: "Remove", exact: true }).click();
+      expect(await page.evaluate(() => localStorage.getItem("motion.pilot.v1"))).toBeNull();
+      await expect(restored).toHaveCount(0);
+      await page.reload();
+      await skybound.click();
+      await expect(restored).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Make your hero" })).toBeVisible();
+      await expect(page.locator("#auto-face")).not.toBeChecked();
+      await checkCamera(page);
+      expect(requests).toEqual([]);
     },
   );
 }

@@ -63,13 +63,6 @@ body:has(#arena:not([hidden])) {
   gap: 8px;
   justify-content: center;
 }
-#sheet .hero canvas {
-  width: 52px;
-  height: 52px;
-  flex-shrink: 0;
-  border: 3px solid var(--ink);
-  border-radius: 12px;
-}
 #sheet .hero button {
   padding: 11px 14px;
   font-size: 18px;
@@ -398,14 +391,6 @@ body:has(#arena:not([hidden])) {
   accent-color: #0963c8;
   flex: none;
 }
-#portrait canvas {
-  flex: none;
-  width: 58px;
-  height: 58px;
-  object-fit: cover;
-  border-radius: 14px;
-  border: 3px solid var(--ink);
-}
 #portrait button {
   padding: 5px;
 }
@@ -431,4 +416,62 @@ body:has(#arena:not([hidden])) {
     gap: 11px;
     font-size: 15px;
   }
+}
+
+/* Headings receive programmatic focus when sheets change, not keyboard input. */
+#panel-title:focus {
+  outline: none;
+}
+#sheet .hero {
+  flex-wrap: wrap;
+}
+#sheet .hero canvas,
+#portrait canvas {
+  width: 68px;
+  height: 68px;
+  border: none;
+  border-radius: 0;
+  background: radial-gradient(circle, #82edff, #c1f2ff 65%, transparent 66%);
+}
+#pilot-look {
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(circle, #fff7ad 0 34%, #ffd248 35% 46%, transparent 47%),
+    linear-gradient(150deg, #a5f2ff, #5ebfff);
+  border-radius: 20px;
+  padding: 8px;
+  box-shadow: inset 0 -5px #1a68b538;
+}
+#pilot-look canvas {
+  width: min(142px, 25dvh);
+  height: auto;
+}
+.pilot-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  text-align: left;
+}
+.pilot-fields label {
+  font-size: 14px;
+  font-weight: 900;
+}
+.pilot-fields select {
+  display: block;
+  width: 100%;
+  font: inherit;
+  color: var(--ink);
+  background: white;
+  padding: 9px 6px;
+  border-radius: 12px;
+  border: 2px solid #9acbfa;
+  margin-top: 3px;
+  cursor: pointer;
+}
+.pilot-fields select:focus-visible {
+  outline: 3px solid #125cc7;
+}
+#sheet:has(#pilot-look) {
+  gap: 12px;
 }

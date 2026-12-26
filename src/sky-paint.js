@@ -187,55 +187,10 @@ function drawIsland(ctx, p, s) {
   ctx.restore();
 }
 
-// Compose once at the crop's native resolution. The entire 160px square
-// sits below the goggles. Both renderers reuse the same local helmet art.
-export function makeHelmet(avatar) {
-  const image = document.createElement("canvas");
-  image.width = 224;
-  image.height = 228;
-  const ctx = image.getContext("2d");
-  function plate(x, y, w, h, r, color) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, r);
-    ctx.fill();
-  }
-  const ink = "#0d2452";
-  for (const x of [0, 190]) {
-    plate(x, 93, 34, 72, 12, ink);
-    plate(x + 5, 98, 24, 62, 8, "#e93c25");
-    plate(x + 5, 100, 24, 40, 7, "#ff9227");
-    plate(x + 7, 102, 17, 8, 4, "#ffdd87");
-  }
-  plate(14, 16, 196, 212, 32, ink);
-  plate(19, 20, 186, 202, 27, "#1455b8");
-  plate(19, 20, 186, 188, 27, "#1f9dfb");
-  plate(23, 39, 178, 178, 17, "#d4f6ff");
-  plate(27, 43, 170, 170, 13, ink);
-  ctx.drawImage(avatar, 32, 48, 160, 160);
-  for (const x of [34, 114]) {
-    plate(x, 0, 76, 45, 9, ink);
-    plate(x + 5, 5, 66, 34, 5, "#1d53eb");
-    plate(x + 10, 10, 56, 24, 3, "#25cbff");
-    ctx.save();
-    ctx.transform(1, 0, -0.42, 1, x + 31, 10);
-    ctx.fillStyle = "#a1fbff";
-    ctx.fillRect(0, 0, 12, 24);
-    ctx.fillRect(16, 0, 4, 24);
-    ctx.restore();
-  }
-  const scale = 1.26 / 160;
-  return { image, width: image.width * scale, height: image.height * scale };
-}
+// The drawing includes hair and goggles. Size the chin to sit on the scarf.
+export const headSize = 1.29;
 
-// Ease the taller helmet away from the HUD at the top of a jump.
-// Portrait screens already have plenty of headroom.
-export function portraitCameraY(s, v) {
-  const rise = clamp(s.hero.y - s.cy, 0, 3);
-  return v.cy + 0.18 * rise * rise * clamp(12 - v.height, 0, 1);
-}
-
-function drawHero(ctx, s, helmet) {
+function drawHero(ctx, s, avatar) {
   const h = s.hero;
   ctx.save();
   ctx.translate(h.x, h.y);
@@ -245,7 +200,7 @@ function drawHero(ctx, s, helmet) {
   ctx.fillStyle = "#fb3836";
   ctx.fillRect(-1, 0.78, 0.98, 0.17);
   for (const dir of [-1, 1]) {
-    const x = dir * (0.17 + wave * (helmet ? 0.11 : 0.2));
+    const x = dir * (0.17 + wave * (avatar ? 0.11 : 0.2));
     ctx.fillStyle = "#193662";
     ctx.fillRect(x - 0.14, 0.03 + Math.max(0, dir * wave * 0.14), 0.31, 0.34);
     ctx.fillStyle = "#ff761b";
@@ -255,7 +210,7 @@ function drawHero(ctx, s, helmet) {
   ctx.fillRect(-0.31, 0.36, 0.65, 0.62);
   ctx.fillStyle = "#ff3a2c";
   ctx.fillRect(-0.42, 0.79, 0.78, 0.21);
-  if (helmet) {
+  if (avatar) {
     ctx.fillStyle = "#12254a";
     ctx.fillRect(-0.31, 0.4, 0.65, 0.12);
     ctx.fillStyle = "#ffca29";
@@ -275,11 +230,11 @@ function drawHero(ctx, s, helmet) {
     // Undo the body's squash and direction flip before drawing the portrait.
     ctx.restore();
     ctx.save();
-    ctx.translate(h.x + 0.025 * h.vx, h.y + 0.91 * (1 - h.squash) + helmet.height / 2);
+    ctx.translate(h.x + 0.025 * h.vx, h.y + 0.84 * (1 - h.squash) + headSize / 2);
     ctx.rotate(-h.vx * 0.008);
     ctx.scale(1, -1);
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(helmet.image, -helmet.width / 2, -helmet.height / 2, helmet.width, helmet.height);
+    ctx.drawImage(avatar, -headSize / 2, -headSize / 2, headSize, headSize);
     ctx.restore();
     return;
   }
@@ -320,7 +275,6 @@ function drawHero(ctx, s, helmet) {
 // A low-cost renderer for browsers that have disabled hardware acceleration.
 export function flatView(canvas, sky, avatar) {
   const ctx = canvas.getContext("2d", { alpha: false });
-  const helmet = avatar && makeHelmet(avatar);
   return {
     render(s, v) {
       if (canvas.width !== v.w || canvas.height !== v.h) {
@@ -333,7 +287,7 @@ export function flatView(canvas, sky, avatar) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       for (let x = -offset * sky.width; x < sw; x += sky.width)
         ctx.drawImage(sky, (x / sw) * v.w, 0, (sky.width / sw) * v.w, v.h);
-      const cy = helmet ? portraitCameraY(s, v) : v.cy;
+      const cy = v.cy;
       ctx.setTransform(scale, 0, 0, -scale, v.w / 2 - v.cx * scale, v.h / 2 + cy * scale);
       const left = v.cx - v.width * 0.5 - 1;
       const right = v.cx + v.width * 0.5 + 1;
@@ -360,10 +314,9 @@ export function flatView(canvas, sky, avatar) {
         ctx.fillStyle = "#" + q.color.toString(16).padStart(6, "0");
         ctx.fillRect(q.x, q.y, r, r);
       }
-      drawHero(ctx, s, helmet);
+      drawHero(ctx, s, avatar);
     },
-    dispose() {
-      if (helmet) helmet.image.width = helmet.image.height = 0;
-    },
+    // Avatar belongs to the player and is reused after restart or a menu visit.
+    dispose() {},
   };
 }

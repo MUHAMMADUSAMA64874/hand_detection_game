@@ -1,6 +1,6 @@
 import * as T from "three";
 import { clamp } from "./sky-world.js";
-import { makeHelmet, portraitCameraY } from "./sky-paint.js";
+import { headSize } from "./sky-paint.js";
 
 const PI = Math.PI;
 const cameraPitch = -Math.atan2(6.1, 22);
@@ -233,7 +233,8 @@ function island(bake, p, i) {
         for (let j = 0; j < 6; j++)
           for (let k = 0; k < 4; k++)
             box((j + k) % 2 ? 0xfffaf0 : 0x142b4c, 0.14 + 0.26 * j, 1.71 + k * 0.26, -0.72, 0.26, 0.26, 0.04);
-        for (let k = 0; k < 3; k++) box(0xffb420, 0, 0.09 + 0.16 * k, -0.74, 1.8 - 0.36 * k, 0.16, 1.25 - 0.25 * k);
+        for (let k = 0; k < 3; k++)
+          box(0xffb420, 0, 0.09 + 0.16 * k, -0.74, 1.8 - 0.36 * k, 0.16, 1.25 - 0.25 * k);
         palm(add, w * 0.39, 0, -1, 1.25, -1);
       }
     }
@@ -303,24 +304,25 @@ function addPilot(bake, avatar) {
     }
   });
   rig.add(body);
-  // A separate joint keeps the helmet upright as the suit turns and squashes.
+  // A separate joint keeps the head upright as the suit turns and squashes.
   const mount = new T.Group();
   mount.add(rig);
-  const helmet = avatar && makeHelmet(avatar);
   let head;
-  if (helmet) {
-    const map = new T.CanvasTexture(helmet.image);
+  if (avatar) {
+    // Wrap the illustration around the brow and cheeks. A rounded volume
+    // behind it turns with the pilot instead of a rectangular photo frame.
+    const map = new T.CanvasTexture(avatar);
     map.colorSpace = T.SRGBColorSpace;
-    head = new T.Mesh(
-      new T.PlaneGeometry(helmet.width, helmet.height),
-      new T.MeshBasicMaterial({ map, alphaTest: 0.45 }),
-    );
-    const casing = bake((_, box) => {
-      box(dark, 0, -0.06, -0.42, 1.4, 1.42, 0.8);
-      box(blue, 0, 0.13, -0.45, 1.46, 1.08, 0.72);
-      for (const sign of [-1, 1]) box(0xe94123, sign * 0.75, -0.125, -0.245, 0.19, 0.43, 0.46);
-    });
-    head.add(casing);
+    const dome = new T.PlaneGeometry(headSize, headSize, 16, 16);
+    const pos = dome.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i),
+        y = pos.getY(i);
+      pos.setZ(i, 0.105 - 0.48 * x * x - 0.32 * y * y);
+    }
+    dome.computeVertexNormals();
+    head = new T.Mesh(dome, new T.MeshBasicMaterial({ map, alphaTest: 0.4, alphaToCoverage: true }));
+    head.add(bake((add) => add("ball", 0x251f38, 0, 0.015, -0.25, 0.88, 0.93, 0.55)));
     mount.add(head);
   }
   for (const dir of [-1, 1]) {
@@ -347,9 +349,6 @@ function addPilot(bake, avatar) {
   }
   return {
     rig: mount,
-    release() {
-      if (helmet) helmet.image.width = helmet.image.height = 0;
-    },
     animate(h, t) {
       const v = Math.min(1, Math.abs(h.vx) / 6),
         wave = h.ground ? Math.sin(h.gait) * v : 0.85;
@@ -363,8 +362,8 @@ function addPilot(bake, avatar) {
         // Aim toward the inclined camera. Turn a little with the direction
         // of travel, without ever flipping or stretching the player's face.
         const lean = rig.rotation.z;
-        head.position.set(-lean * 1.55 + h.face * 0.045, 1.95 - h.squash * 0.9, 0.62);
-        head.rotation.set(cameraPitch, h.face * (0.055 + v * 0.07), lean * 0.56);
+        head.position.set(-lean * 1.55 + h.face * 0.045, 1.55 - h.squash * 0.9, 0.37);
+        head.rotation.set(cameraPitch, h.face * (0.12 + v * 0.16), lean * 0.56);
         head.material.color.setHex(rig.visible ? 0xffffff : 0xffc5b3);
         rig.visible = true;
       }
@@ -530,7 +529,7 @@ export function worldView(canvas, sky, avatar, s, gl, options) {
         camera.updateProjectionMatrix();
         background.repeat.set(((v.width / v.height) * sky.height) / sky.width, 1);
       }
-      const cy = avatar ? portraitCameraY(s, v) : v.cy;
+      const cy = v.cy;
       camera.position.set(v.cx, cy + 6.1, 22);
       background.offset.x = 0.13 + s.cx * 0.009;
       objects.animate(v);
@@ -546,7 +545,6 @@ export function worldView(canvas, sky, avatar, s, gl, options) {
         if (o.material?.map) resources.add(o.material.map);
       });
       for (const r of resources) r.dispose();
-      pilot.release();
       renderer.dispose();
     },
   };
