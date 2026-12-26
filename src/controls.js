@@ -1,24 +1,31 @@
+import { createPath } from "./swipe-path.js";
 import { $ } from "./ui.js";
 
 export function controls({ isPlaying, isSky, useHand, pause }) {
   const keys = new Set(),
     held = new Map();
-  const input = { x: 0.5, y: 0.5, active: false, axis: 0, jump: false };
+  const path = createPath();
+  const input = { samples: path.samples, hand: false, x: 0.5, y: 0.5, active: false, axis: 0, jump: false };
   let pinched = false,
     seen = 0;
   function reset() {
     keys.clear();
     held.clear();
     input.active = input.jump = pinched = false;
+    path.reset();
     input.axis = 0;
     seen = performance.now();
   }
   function point(e) {
     if (useHand() || !isPlaying() || !e.isPrimary) return;
     if (e.pointerType === "touch" && isSky()) return;
-    input.active = true;
-    input.x = e.clientX / innerWidth;
-    input.y = e.clientY / innerHeight;
+    const moves = isSky() ? null : e.getCoalescedEvents?.();
+    for (const move of moves?.length ? moves : [e]) {
+      input.active = true;
+      input.x = move.clientX / innerWidth;
+      input.y = move.clientY / innerHeight;
+      if (!isSky()) path.add(input, move.timeStamp);
+    }
   }
   const surface = $("#surface");
   surface.onpointermove = point;
@@ -26,12 +33,18 @@ export function controls({ isPlaying, isSky, useHand, pause }) {
     point(e);
     if (isPlaying() && isSky() && !useHand()) input.jump = true;
   };
+  function clearPointer(e) {
+    if (useHand() || !e.isPrimary) return;
+    input.active = false;
+    if (!isSky()) path.add(input, e.timeStamp);
+  }
   surface.onpointerup = (e) => {
-    if (!useHand() && e.pointerType !== "mouse") input.active = false;
+    if (e.pointerType !== "mouse") {
+      point(e);
+      clearPointer(e);
+    }
   };
-  surface.onpointerleave = surface.onpointercancel = () => {
-    if (!useHand()) input.active = false;
-  };
+  surface.onpointerleave = surface.onpointercancel = clearPointer;
 
   for (const button of document.querySelectorAll("#steer button")) {
     button.onpointerdown = (e) => {
@@ -71,6 +84,7 @@ export function controls({ isPlaying, isSky, useHand, pause }) {
   return {
     reset,
     frame(hand) {
+      if (!isSky() && isPlaying()) path.add(hand, hand.time ?? performance.now());
       input.active = hand.active;
       if (hand.active) {
         input.x = hand.x;
@@ -84,10 +98,15 @@ export function controls({ isPlaying, isSky, useHand, pause }) {
       return performance.now() - seen;
     },
     consume() {
+      path.consume();
       input.jump = false;
     },
     poll() {
-      if (useHand() && performance.now() - seen > 260) input.active = false;
+      input.hand = useHand();
+      if (input.hand && input.active && performance.now() - seen > 180) {
+        input.active = false;
+        if (!isSky()) path.add(input, performance.now());
+      }
       const down = (codes) => codes.some((code) => keys.has(code));
       input.axis = Number(down(right)) - Number(down(left));
       for (const dir of held.values()) input.axis += dir;

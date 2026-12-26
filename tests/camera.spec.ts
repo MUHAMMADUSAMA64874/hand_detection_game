@@ -10,13 +10,13 @@ const handPhoto =
 
 declare global {
   interface Window {
-    mockCamera: { tracks: MediaStreamTrack[]; audioRequested: boolean };
+    mockCamera: { tracks: MediaStreamTrack[]; audioRequested: boolean; showPalm?: boolean };
   }
 }
 
-async function installCamera(page: Page, photo = "", fallback = false) {
+async function installCamera(page: Page, photo = "", fallback = false, portrait = "") {
   await page.addInitScript(
-    ({ photo, fallback }) => {
+    ({ photo, fallback, portrait }) => {
       if (fallback) Object.defineProperty(window, "Worker", { value: undefined });
       window.mockCamera = { tracks: [], audioRequested: false };
       Object.defineProperty(navigator, "mediaDevices", {
@@ -32,12 +32,21 @@ async function installCamera(page: Page, photo = "", fallback = false) {
               image.src = photo;
               await image.decode();
             }
+            const face = new Image();
+            if (portrait) {
+              face.src = portrait;
+              await face.decode();
+            }
             const stream = canvas.captureStream(30);
             const [track] = stream.getVideoTracks();
             window.mockCamera.tracks.push(track);
             function draw() {
               if (track.readyState === "ended") return;
-              if (photo) ctx.drawImage(image, 0, 0, 640, 480);
+              if (portrait && !window.mockCamera.showPalm) {
+                ctx.fillStyle = "#555";
+                ctx.fillRect(0, 0, 640, 480);
+                ctx.drawImage(face, 80, 0, 480, 600);
+              } else if (photo) ctx.drawImage(image, 0, 0, 640, 480);
               else {
                 // Asymmetric pattern lets the selfie test check mirroring.
                 ctx.fillStyle = "red";
@@ -53,7 +62,7 @@ async function installCamera(page: Page, photo = "", fallback = false) {
         },
       });
     },
-    { photo, fallback },
+    { photo, fallback, portrait },
   );
 }
 
@@ -160,4 +169,75 @@ test("Skybound pauses on hand loss, stops video and can continue without a camer
   await checkCamera(page, "ended");
   await page.locator("#pause").click();
   await page.getByRole("button", { name: "Game menu" }).click();
+});
+
+const portraitFile =
+  process.env.FACE_TEST_IMAGE ||
+  fileURLToPath(new URL("../node_modules/.tracking-checks/portrait.jpg", import.meta.url));
+const dataURL = (file: string) => "data:image/jpeg;base64," + readFileSync(file, "base64");
+
+for (const fallback of [false, true]) {
+  test(
+    "Skybound takes one face crop and starts on a palm with the same stream via " +
+      (fallback ? "fallback" : "worker"),
+    async ({ page }) => {
+      test.skip(
+        !existsSync(handPhoto) || !existsSync(portraitFile),
+        "Set FACE_TEST_IMAGE and HAND_TEST_IMAGE for end-to-end inference.",
+      );
+      test.setTimeout(85000);
+      await page.setViewportSize({ width: 800, height: 520 });
+      await installCamera(page, dataURL(handPhoto), fallback, dataURL(portraitFile));
+      const requests: string[] = [];
+      page.context().on("request", (request) => {
+        if (request.method() !== "GET" || !request.url().startsWith("http://127.0.0.1:4289/"))
+          requests.push(request.url());
+      });
+      await page.goto("./");
+      await page.getByRole("button", { name: "Play Skybound" }).click();
+      await expect(page.getByRole("checkbox", { name: /Use my face/ })).toBeChecked();
+      await checkCamera(page);
+      await page.getByRole("button", { name: "Enable camera" }).click();
+      const photo = page.locator("#portrait canvas");
+      await expect(photo).toBeVisible({ timeout: 30000 });
+      await expect(photo).toHaveAttribute("width", "160");
+      await expect(photo).toHaveAttribute("height", "160");
+      expect(
+        await photo.evaluate(
+          (c: HTMLCanvasElement) => new Set(c.getContext("2d")!.getImageData(0, 0, 160, 160).data).size,
+        ),
+      ).toBeGreaterThan(80);
+      await checkCamera(page, "live");
+      await page.evaluate(() => {
+        window.mockCamera.showPalm = true;
+      });
+      await expect(page.locator("#arena")).toBeVisible({ timeout: 45000 });
+      await checkCamera(page, "live");
+      await page.locator("#pause").click();
+      await checkCamera(page, "ended");
+      await page.getByRole("button", { name: "Game menu" }).click();
+      expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toMatch(
+        /photo|avatar|face|data:image/i,
+      );
+      expect(requests).toEqual([]);
+    },
+  );
+}
+
+test("The face option can be disabled and cancellation releases video before calibration", async ({
+  page,
+}) => {
+  await installCamera(page);
+  const faces: string[] = [];
+  page.context().on("request", (r) => {
+    if (/blaze_face|portrait-worker/.test(r.url())) faces.push(r.url());
+  });
+  await page.goto("./");
+  await page.getByRole("button", { name: "Play Skybound" }).click();
+  await page.getByRole("checkbox", { name: /Use my face/ }).uncheck();
+  await page.getByRole("button", { name: "Enable camera" }).click();
+  await expect.poll(() => page.evaluate(() => window.mockCamera.tracks.length)).toBe(1);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await checkCamera(page, "ended");
+  expect(faces).toEqual([]);
 });

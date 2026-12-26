@@ -131,3 +131,109 @@ test("hazard lanes stay clear, including across consecutive waves", () => {
     assert(samples > 300);
   }
 });
+
+test("a complete out-and-back swipe between animation frames still cuts exactly once", () => {
+  for (const fps of [12, 30, 60, 144]) {
+    const { game, sounds } = round();
+    const left = control(0.1), right = control(0.38);
+    game.update(1 / fps, { ...left, hand: true, samples: [left, right, left] });
+    assert.equal(game.state().score, 10);
+    assert.deepEqual(sounds, ["slice"]);
+    assert.equal(game.trail.at(-1).x, 100);
+  }
+});
+
+test("an authoritative endpoint can finish a stroke or release a touch within one frame", () => {
+  const { game } = round();
+  game.update(0.02, { ...control(0.4), samples: [control(0.1)] });
+  assert.equal(game.state().score, 10);
+  game.update(0.02, { ...still, samples: [control(0.61), control(0.9)] });
+  assert.equal(game.state().score, 35);
+  assert.equal(game.trail.length, 0);
+});
+
+function singleTarget(kind = "apple", props = {}) {
+  const { game } = round();
+  game.objects.splice(0, game.objects.length, {
+    ...game.objects[0], kind, lane: 0.5, drift: 0, apex: 0.5, start: -1, duration: 2, ...props,
+  });
+  return game;
+}
+
+test("a curved gesture follows the actual path around a bomb instead of cutting the chord", () => {
+  const game = singleTarget("bomb");
+  game.update(0.01, control(0.36, 0.5));
+  game.update(0.03, {
+    ...control(0.64, 0.5), hand: true,
+    samples: [control(0.36, 0.35), control(0.64, 0.35)],
+  });
+  assert.equal(game.state().lives, 3);
+  game.update(0.01, { ...control(0.36, 0.5), hand: true });
+  assert.equal(game.state().lives, 2);
+});
+
+test("tracking interruptions within a batch break the stroke without dropping the next swipe", () => {
+  for (const missing of [still, control(NaN), null]) {
+    const game = singleTarget();
+    const left = control(0.37, 0.5), right = control(0.63, 0.5);
+    game.update(0.01, { ...left, hand: true });
+    game.update(0.02, { ...right, hand: true, samples: [left, missing, right] });
+    assert.equal(game.state().score, 0);
+    assert.equal(game.trail.length, 1);
+    game.update(0.03, { ...left, hand: true, samples: [left] });
+    assert.equal(game.state().score, 10);
+  }
+});
+
+test("a stalled camera and repeated RAFs do not generate a swipe on recovery", () => {
+  const game = singleTarget();
+  const left = control(0.4, 0.54), right = control(0.6, 0.54);
+  game.update(0.02, { ...left, hand: true, samples: [left] });
+  for (let i = 0; i < 15; i++) game.update(0.016, { ...left, hand: true, samples: [] });
+  assert.equal(game.trail.length, 1);
+  game.update(0.02, { ...right, hand: true, samples: [right] });
+  assert.equal(game.state().score, 0);
+  game.update(0.02, { ...left, hand: true, samples: [left] });
+  assert.equal(game.state().score, 10);
+});
+
+test("camera jitter does not score, while small deliberate movements accumulate", () => {
+  const game = singleTarget();
+  for (let i = 0; i < 10; i++) {
+    game.update(0.01, { ...control(i % 2 ? 0.499 : 0.501, 0.5), hand: true });
+  }
+  assert.equal(game.state().score, 0);
+  for (let i = 0; i < 12; i++) {
+    game.update(0.01, { ...control(0.5 + i * 0.001, 0.5), hand: true });
+  }
+  assert.equal(game.state().score, 10);
+});
+
+test("camera lag compensation catches rising fruit without growing bomb hitboxes", () => {
+  for (const hand of [false, true]) {
+    for (const kind of ["apple", "bomb"]) {
+      const game = singleTarget(kind, { start: -0.26, duration: 1.6, apex: 0.225 });
+      game.update(0.02, { ...control(0.39, 0.74), hand });
+      game.update(0.02, { ...control(0.61, 0.74), hand });
+      assert.equal(game.state().score, kind === "apple" && hand ? 10 : 0);
+      assert.equal(game.state().lives, 3);
+    }
+    const bomb = singleTarget("bomb");
+    bomb.update(0.01, { ...control(0.4, 0.575), hand });
+    bomb.update(0.01, { ...control(0.6, 0.575), hand });
+    assert.equal(bomb.state().lives, hand ? 3 : 2);
+  }
+});
+
+test("holding still keeps one trail point ready for the next visible swipe", () => {
+  const game = singleTarget();
+  const left = control(0.39, 0.55);
+  for (let i = 0; i < 14; i++) {
+    game.update(0.02, { ...left, hand: true, samples: i % 2 ? [] : [left] });
+  }
+  assert.equal(game.trail.length, 1);
+  assert.equal(game.state().score, 0);
+  game.update(0.02, { ...control(0.61, 0.55), hand: true });
+  assert.equal(game.trail.length, 2);
+  assert.equal(game.state().score, 10);
+});

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createGestureFilter, startTracking } from "../src/tracking.js";
+import { createFramePump, createGestureFilter, startTracking } from "../src/tracking.js";
 
 function hand(x = 0.5, gap = 0.14) {
   const points = Array.from({ length: 21 }, () => ({ x, y: 0.65 }));
@@ -64,4 +64,87 @@ test("an aborted start never requests the vision model", async () => {
   const ctrl = new AbortController();
   ctrl.abort();
   await assert.rejects(startTracking({}, { signal: ctrl.signal }), { name: "AbortError" });
+});
+
+test("an open palm tolerates one obscured outer finger but rejects a V sign or fist", () => {
+  const read = createGestureFilter();
+  for (const obscured of [12, 16, 20]) {
+    const points = hand();
+    points[obscured] = points[obscured - 3];
+    assert.equal(read(points, 10).palm, true);
+  }
+  const points = hand();
+  for (const i of [20, 16]) points[i] = points[i - 3];
+  assert.equal(read(points, 30).palm, false);
+  for (const i of [12, 8]) points[i] = points[i - 3];
+  assert.equal(read(points, 40).palm, false);
+  assert.equal(read(hand(), Number.NaN).active, false);
+});
+
+test("damps still-hand noise at low FPS and follows swipes and reversals in one frame", () => {
+  for (const dt of [16, 33, 67, 100, 150]) {
+    const read = createGestureFilter();
+    read(hand(), 0);
+    for (let i = 1; i <= 20; i++) {
+      const { x } = read(hand(i % 2 ? 0.503 : 0.497), i * dt);
+      assert.ok(Math.abs(x - 0.5) < 0.0017, `jitter at ${dt} ms`);
+    }
+    for (const [i, position] of [0.2, 0.8, 0.45].entries()) {
+      const { x } = read(hand(position), (21 + i) * dt);
+      assert.ok(Math.abs(x - (0.89 - position) / 0.78) < 1e-6, `swipe at ${dt} ms`);
+    }
+  }
+});
+
+test("while inference is busy only the newest frame is sampled on completion", async () => {
+  const samples = [];
+  let resume;
+  const pending = new Promise((resolve) => {
+    resume = resolve;
+  });
+  const offer = createFramePump(
+    async (time) => {
+      samples.push(time);
+      if (!time) await pending;
+    },
+    () => 60,
+    () => 72,
+  );
+  const first = offer(0);
+  for (const time of [17, 34, 50, 67, 67, 40]) await offer(time);
+  assert.deepEqual(samples, [0]);
+  resume();
+  await first;
+  assert.deepEqual(samples, [0, 67]);
+  await offer(84);
+  assert.deepEqual(samples, [0, 67, 84]);
+});
+
+test("sampling keeps up at 60 Hz, caps faster sources and adapts to the fallback budget", async () => {
+  for (const fps of [60, 30]) {
+    const samples = [];
+    const offer = createFramePump(
+      (time) => samples.push(time),
+      () => fps,
+    );
+    for (let i = 0; i < 120; i++) await offer((i * 1000) / 120);
+    assert.equal(samples.length, fps);
+    await offer(2500);
+    assert.equal(samples.at(-1), 2500);
+  }
+});
+
+test("stale samples are skipped after a stall and a new video frame resumes detection", async () => {
+  const samples = [];
+  const offer = createFramePump(
+    (time) => samples.push(time),
+    () => 60,
+    () => 150,
+  );
+  const first = offer(0);
+  offer(33);
+  await first;
+  await offer(Number.NaN);
+  await offer(167);
+  assert.deepEqual(samples, [0, 167]);
 });

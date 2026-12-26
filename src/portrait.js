@@ -1,0 +1,122 @@
+// Work in source pixels so that a portrait camera and a landscape webcam
+// both produce a square, undistorted headshot. Avoid choosing a bystander.
+export function faceSquare(boxes, w, h) {
+  if (boxes.length !== 1 || !(w > 0 && h > 0)) return null;
+  const { originX: x, originY: y, width, height } = boxes[0];
+  if (![x, y, width, height].every(Number.isFinite) || Math.min(width, height) < Math.min(w, h) * 0.13)
+    return null;
+  const cx = x + width / 2,
+    cy = y + height * 0.45;
+  if (cx < w * 0.16 || cx > w * 0.84 || cy < h * 0.12 || cy > h * 0.88) return null;
+  const side = Math.min(w, h, Math.max(width, height) * 1.34);
+  return {
+    x: Math.min(w - side, Math.max(0, cx - side / 2)),
+    y: Math.min(h - side, Math.max(0, cy - side / 2)),
+    side,
+  };
+}
+
+function crop(image, box) {
+  const avatar = document.createElement("canvas");
+  avatar.width = avatar.height = 160;
+  avatar.setAttribute("aria-label", "Your game face");
+  const ctx = avatar.getContext("2d");
+  ctx.imageSmoothingQuality = "high";
+  ctx.setTransform(-1, 0, 0, 1, 160, 0);
+  ctx.drawImage(image, box.x, box.y, box.side, box.side, 0, 0, 160, 160);
+  return avatar;
+}
+
+function cancelled() {
+  return new DOMException("Portrait capture cancelled", "AbortError");
+}
+
+// Use a short-lived worker during calibration only. The main thread keeps the
+// precise image that was inspected, so movement can't shift the resulting crop.
+function detectorWorker(base, signal) {
+  const worker = new Worker(new URL("./portrait-worker.js", import.meta.url), { type: "module" });
+  let rejectPending;
+  const close = () => {
+    worker.terminate();
+    rejectPending?.(cancelled());
+    signal.removeEventListener("abort", close);
+  };
+  signal.addEventListener("abort", close, { once: true });
+  function send(message, transfer = []) {
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) {
+        message.frame?.close();
+        reject(cancelled());
+        return;
+      }
+      rejectPending = reject;
+      worker.onerror = (event) => {
+        event.preventDefault();
+        reject(new Error("Worker unavailable"));
+      };
+      worker.onmessage = ({ data }) => {
+        rejectPending = undefined;
+        if (data.failed) reject(new Error("Detector unavailable"));
+        else resolve(data.boxes);
+      };
+      worker.postMessage(message, transfer);
+    });
+  }
+  return {
+    close,
+    start: () => send({ base }),
+    async detect(canvas) {
+      const frame = await createImageBitmap(canvas);
+      return send({ frame }, [frame]);
+    },
+  };
+}
+
+async function createDetector(base, signal) {
+  if (
+    typeof Worker === "function" &&
+    typeof OffscreenCanvas === "function" &&
+    typeof createImageBitmap === "function"
+  ) {
+    let thread;
+    try {
+      thread = detectorWorker(base, signal);
+      await thread.start();
+      return thread;
+    } catch {
+      thread?.close();
+    }
+  }
+  if (signal.aborted) throw cancelled();
+  const { loadDetector } = await import("./face-engine.js");
+  if (signal.aborted) throw cancelled();
+  return loadDetector(base, false);
+}
+
+export async function gameFace(video, signal, notify) {
+  const base = new URL(import.meta.env.BASE_URL, document.baseURI).href;
+  const captured = document.createElement("canvas");
+  const ctx = captured.getContext("2d");
+  const detector = await createDetector(base, signal);
+  try {
+    for (let n = 0; n < 10 && !signal.aborted; n++) {
+      const width = video.videoWidth,
+        height = video.videoHeight;
+      if (!width || !height || video.readyState < 2) break;
+      captured.width = width;
+      captured.height = height;
+      ctx.drawImage(video, 0, 0, width, height);
+      const boxes = await detector.detect(captured);
+      if (signal.aborted) return;
+      const box = faceSquare(boxes, width, height);
+      if (box) return crop(captured, box);
+      notify(
+        boxes.length > 1 ? "Only one person in frame, please." : "Look at the camera for your hero photo.",
+      );
+      await new Promise((resolve) => setTimeout(resolve, 180));
+    }
+  } finally {
+    detector.close();
+    captured.width = captured.height = 0;
+  }
+}

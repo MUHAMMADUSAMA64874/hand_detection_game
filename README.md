@@ -1,6 +1,6 @@
 # Motion Arcade · v2
 
-Slice fruit with your fingertip or jump across floating islands as a hero wearing your own photo. Both games run in a browser. You can play with a camera, mouse or touchscreen.
+[Play Motion Arcade](https://handdetectiongamecamera.vercel.app/) · Slice fruit with your fingertip or jump across floating islands as a hero wearing your own photo. Both games run in a browser. You can play with a camera, mouse or touchscreen.
 
 ![Motion Arcade game selection](docs/arcade.jpg)
 
@@ -13,7 +13,7 @@ Slice fruit with your fingertip or jump across floating islands as a hero wearin
 
 <p><img width="49%" alt="Fruit Frenzy combo" src="docs/fruit.jpg"> <img width="49%" alt="Skybound at the first island" src="docs/skybound.jpg"></p>
 
-Select **Play** and **Enable camera**, then hold an open palm in view for half a second. For Skybound, jump near the white arrows and land on bugs from above. To play as yourself, choose **Make your hero** before starting, select a photo or take a selfie, reposition the crop and save it. The default character works without a photo.
+Select **Play** and **Enable camera**, then hold an open palm in view for half a second. For Skybound, jump near the white arrows and land on bugs from above. To play as yourself, leave **Use my face on the hero** checked in Skybound. Face the camera until the photo appears, then raise your palm. The game uses the same camera for your hand. Uncheck the option or press **Skip** to use the standard hero. **Make your hero** still lets you upload a photo or crop a selfie manually.
 
 Pause with **P**, **Esc** or the pause button. If tracking is lost, play pauses and you can switch to mouse or touch. The trophy on each card shows your best completed score on this browser.
 
@@ -33,15 +33,16 @@ Open [the local arcade](http://127.0.0.1:4186/hand_detection_game/). On Windows,
 
 - The camera requires a secure browser context such as HTTPS or localhost. **Play without camera** is available even when permission is denied.
 - Hand tracking and selfie capture request video only. Frames, landmarks and the cropped photo stay in the browser. Returning to the game menu clears the optional avatar. Scores and mute preference use local storage.
+- Automatic portraits use a single-person crop during setup. The face detector stops before gameplay. If it cannot isolate one face in time, the default character remains available.
 - Pausing releases the camera. Resuming with hand controls starts calibration again. Closing the selfie preview, hiding the page or leaving a round also releases capture.
 
 ## Performance and static hosting
 
-Vite builds a relative-path site in `dist/`. The complete folder can be served from a GitHub Pages project subdirectory. Keep `assets/`, `models/` and `wasm/` together. The browser runs the entire game without an application backend. The repository does not publish on build.
+Vite builds a relative-path site in `dist/`. The complete folder can be served from a GitHub Pages project subdirectory. Keep `assets/`, `models/` and `wasm/` together. The browser runs the entire game without an application backend. The repository does not publish on build. Vercel should serve the contents of `dist/` from the domain root. `vercel.json` defines cache rules and limits camera requests to this origin.
 
 GSAP animates the menu. Fruit Frenzy reuses Canvas sprites. Skybound loads Three.js only on WebGL 2 devices and uses a Canvas renderer elsewhere. It caps render resolution and batches the geometry for each model. Sounds are generated with Web Audio.
 
-MediaPipe loads only when you start hand control. Inference processes one frame at a time in a worker with a main-thread fallback. The WebAssembly runtime and [Google Hand Landmarker model](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task) are served alongside the game. The first hand session loads a model and one compatible WASM binary. See `dist/third-party-notices.txt` for dependency notices after building.
+MediaPipe loads only when you start hand control. Inference processes one frame at a time in a worker with a main-thread fallback. The WebAssembly runtime and [Google Hand Landmarker model](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task) are served alongside the game. The first hand session loads a model and one compatible WASM binary. With the face option enabled, Skybound also loads the [BlazeFace short-range detector](https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite) for calibration. Fruit Frenzy keeps intermediate swipe points until the next rendered frame and breaks the path after signal loss. See `dist/third-party-notices.txt` for dependency notices after building.
 
 ## Tests
 
@@ -54,7 +55,7 @@ npm run test:e2e
 
 The Node tests exercise swipe detection, gesture filtering, camera cancellation, scoring, checkpoints and complete simulated platform runs. Playwright serves the production build at `/hand_detection_game/` and checks gameplay, camera privacy, controls, avatar editing and fallback rendering. To use an installed Chrome on Windows set `$env:PW_CHANNEL = "chrome"` in PowerShell.
 
-The three real inference tests use a synthetic video stream created from a local open-palm JPEG. Set `HAND_TEST_IMAGE` to its absolute path to include these tests. They skip when no fixture is present. The tests never request a physical webcam.
+Five inference tests use simulated video. Set `HAND_TEST_IMAGE` to the absolute path of an open-palm JPEG. Two of those tests also need `FACE_TEST_IMAGE` pointing to a single-person portrait JPEG. Tests skip when their required fixture is missing. The tests never request a physical webcam.
 
 ## Credits
 

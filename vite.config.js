@@ -28,6 +28,7 @@ export default defineConfig({
         const notices = [
           "GSAP | https://gsap.com/standard-license/",
           "MediaPipe Tasks Vision | Apache License 2.0 (text below)",
+          "BlazeFace Short Range | https://ai.google.dev/edge/mediapipe/solutions/vision/face_detector",
           "Hand Landmarker | https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker",
         ];
         for (const name of [

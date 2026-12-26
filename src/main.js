@@ -35,6 +35,7 @@ let phase = "menu",
   hand = true,
   game,
   avatar;
+let autoFace = true;
 let capture,
   closeEditor,
   onDismiss,
@@ -74,6 +75,7 @@ function dialog(title, body, dismiss = home) {
   closeEditor = null;
   $("#close").hidden = false;
   onDismiss = dismiss;
+  if ($("#align")) $("#align").srcObject = null;
   sheet.innerHTML = '<h2 tabindex="-1" id="panel-title">' + title + "</h2>" + body;
   fillIcons(sheet);
   if (!panel.open) panel.showModal();
@@ -84,6 +86,7 @@ function dialog(title, body, dismiss = home) {
 function hide() {
   closeEditor?.();
   closeEditor = null;
+  if ($("#align")) $("#align").srcObject = null;
   panel.close();
   sheet.replaceChildren();
 }
@@ -112,6 +115,7 @@ function home() {
   stop();
   releaseGame();
   avatar = null;
+  autoFace = true;
   phase = "menu";
   lobby.hidden = false;
   hide();
@@ -174,6 +178,11 @@ function showSetup(error = "") {
   dialog(
     names[selected],
     (sky() ? hero : "") +
+      (sky() && hand && !avatar
+        ? '<label class="auto-face"><input id="auto-face" type="checkbox" ' +
+          (autoFace ? "checked" : "") +
+          "><span>Use my face on the hero<small>Take one local photo during camera setup.</small></span></label>"
+        : "") +
       '<p class="description">' +
       instructions() +
       "</p>" +
@@ -191,10 +200,15 @@ function showSetup(error = "") {
   );
   if (sky()) {
     $("#photo").onclick = editor;
+    if ($("#auto-face"))
+      $("#auto-face").onchange = (e) => {
+        autoFace = e.target.checked;
+      };
     if (avatar) {
       $(".hero").prepend(avatar);
       $("#remove").onclick = () => {
         avatar = null;
+        autoFace = false;
         showSetup();
       };
     }
@@ -214,6 +228,56 @@ function failed(message) {
     showSetup(message);
   }
 }
+// Share the hand camera stream. No second permission request or face
+// inference in the render loop. A manual photo always takes priority.
+function prepareHero(signal) {
+  const row = $("#portrait");
+  if (!row) return null;
+  const local = new AbortController();
+  const cancel = () => local.abort();
+  signal.addEventListener("abort", cancel, { once: true });
+  const progress = $("#portrait-note");
+  const skip = $("#skip-photo");
+  let done = false;
+  function finish(photo) {
+    if (done || signal.aborted) return;
+    done = true;
+    clearTimeout(timer);
+    cancel();
+    signal.removeEventListener("abort", cancel);
+    if (photo) {
+      avatar = photo;
+      row.prepend(photo);
+      progress.textContent = "Your game face is ready!";
+      skip.textContent = "Remove";
+      skip.onclick = () => {
+        avatar = null;
+        autoFace = false;
+        photo.remove();
+        row.hidden = true;
+      };
+    } else {
+      progress.textContent = "Playing with the default hero.";
+      skip.hidden = true;
+    }
+  }
+  const timer = setTimeout(() => finish(null), 12500);
+  local.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+  skip.onclick = () => {
+    autoFace = false;
+    finish(null);
+  };
+  import("./portrait.js")
+    .then(({ gameFace }) => {
+      if (local.signal.aborted) return;
+      return gameFace(video, local.signal, (text) => {
+        if (!done && !signal.aborted) progress.textContent = text;
+      });
+    })
+    .then(finish, () => finish(null));
+  return () => done;
+}
+
 async function begin() {
   primeAudio();
   stop();
@@ -221,11 +285,17 @@ async function begin() {
   phase = "loading";
   capture = new AbortController();
   const { signal } = capture;
+  const needsPhoto = sky() && !game && !avatar && autoFace;
   dialog(
     "Hand tracking",
     '<div class="hand-guide">' +
-      icon("hand") +
+      '<video id="align" muted playsinline autoplay aria-label="Mirrored camera preview"></video>' +
       '<span id="dot" hidden></span></div>' +
+      (needsPhoto
+        ? '<div id="portrait" role="status"><span id="portrait-note">Look at the camera for your hero photo.</span>' +
+          button("skip-photo", "Skip", "", "link") +
+          "</div>"
+        : "") +
       '<p id="status" role="status">Allow camera access to get started.</p>' +
       button("fallback", "Play without camera", "mouse", "secondary"),
     () => {
@@ -242,12 +312,15 @@ async function begin() {
     dot = $("#dot");
   try {
     if (!(await camera.start(640, 480)) || signal.aborted) return;
+    $("#align").srcObject = video.srcObject;
+    const portraitReady = prepareHero(signal);
     const fault = () => {
       if (!signal.aborted) failed("The camera stopped. Reconnect it or play without camera.");
     };
     video.srcObject.getVideoTracks()[0].addEventListener("ended", fault, { signal });
     message.textContent = "Getting the hand tracker ready…";
-    let palmSince;
+    let palmSince,
+      lastPalm = -Infinity;
     await startTracking(video, {
       signal,
       onError: fault,
@@ -260,12 +333,16 @@ async function begin() {
           dot.style.left = frame.x * 100 + "%";
           dot.style.top = frame.y * 100 + "%";
         }
+        if (portraitReady && !portraitReady()) return;
+        const now = performance.now();
         if (!frame.palm) {
-          palmSince = undefined;
+          if (now - lastPalm > 115) palmSince = undefined;
           return;
         }
-        palmSince ??= performance.now();
-        if (performance.now() - palmSince >= 500) launch();
+        if (now - lastPalm > 360) palmSince = undefined;
+        lastPalm = now;
+        palmSince ??= now;
+        if (now - palmSince >= 400) launch();
       },
     });
     if (signal.aborted) return;
@@ -329,6 +406,8 @@ async function launch() {
   $("#metric").classList.remove("urgent");
   $("#count").hidden = false;
   $("#count").textContent = "3";
+  $("#hand-indicator").classList.remove("lost");
+  $("#hand-indicator span").textContent = "Tracking";
   phase = "countdown";
   game.render();
   hud(game.getState());

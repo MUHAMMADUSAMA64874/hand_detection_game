@@ -18,7 +18,9 @@ export function createGestureFilter() {
   }
 
   return function read(points, time, aspect = 1) {
-    if (points?.length !== 21 || !Number.isFinite(aspect) || aspect <= 0) return lost();
+    if (points?.length !== 21 || !Number.isFinite(time) || !Number.isFinite(aspect) || aspect <= 0) {
+      return lost();
+    }
     for (const point of points) {
       if (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)) return lost();
     }
@@ -31,11 +33,15 @@ export function createGestureFilter() {
     // extra jumps due to landmark jitter or a brief tracking dropout.
     if (gap >= 0.5) waitForRelease = false;
     pinched = !waitForRelease && gap < (pinched ? 0.5 : 0.31);
+    // A foreshortened little finger often disappears on a tilted palm.
+    // Require the index and at least two other extended fingers.
+    const extended = (tip) =>
+      dist(tip, 0) > dist(tip - 2, 0) * 1.12 &&
+      dist(tip, tip - 3) > dist(tip - 2, tip - 3) * 1.34;
     const palm =
       gap >= 0.5 &&
-      [8, 12, 16, 20].every(
-        (i) => dist(i, 0) > dist(i - 2, 0) * 1.12 && dist(i, i - 3) > dist(i - 2, i - 3) * 1.34,
-      );
+      extended(8) &&
+      Number(extended(12)) + Number(extended(16)) + Number(extended(20)) >= 2;
     const targetX = clamp((0.89 - points[8].x) / 0.78);
     const targetY = clamp((points[8].y - 0.085) / 0.78);
     const elapsed = time - previous;
@@ -43,10 +49,13 @@ export function createGestureFilter() {
       x = targetX;
       y = targetY;
     } else {
-      // Low-pass filter slow hand tremor and follow deliberate swipes closely.
-      const speed = (Math.hypot(targetX - x, targetY - y) * 1000) / elapsed;
-      const tau = 50 / (1 + Math.min(5, speed * 2.4));
-      const blend = 1 - Math.exp(-elapsed / tau);
+      // At rest, even slow cameras need a little damping. Ramp smoothly to
+      // the measured tip on a swipe, including the first frame of a reversal.
+      const distance = Math.hypot(targetX - x, targetY - y);
+      const ramp = Math.max(0.014, Math.min(0.028, elapsed * 0.00065));
+      const motion = clamp((distance - 0.004) / ramp);
+      const follow = motion * motion * (3 - 2 * motion);
+      const blend = 1 - (1 - follow) * Math.exp(-Math.min(elapsed, 42) / 78);
       x += (targetX - x) * blend;
       y += (targetY - y) * blend;
     }
@@ -57,6 +66,35 @@ export function createGestureFilter() {
 
 function aborted() {
   return new DOMException("Tracking cancelled", "AbortError");
+}
+
+// Keep one timestamp, never a queue of video buffers. When inference takes
+// longer than a frame period, sample the current video immediately on return.
+export function createFramePump(processFrame, fps, now = () => performance.now()) {
+  let busy = false;
+  let latest = -Infinity;
+  let due = -Infinity;
+  let freshUntil;
+  return async function offer(time) {
+    if (!Number.isFinite(time) || time <= latest || time < due - 2) return;
+    // Allow about a third of a camera period for a busy worker to finish.
+    // Beyond that, waiting for a fresh frame avoids tracing a stale swipe.
+    freshUntil = time + Math.max(10, Math.min(40, (time - latest) * 0.32));
+    latest = time;
+    if (busy) return;
+    busy = true;
+    try {
+      let sample;
+      do {
+        sample = latest;
+        const period = 1000 / fps();
+        due = Math.max(sample - 2, due) + period;
+        await processFrame(sample);
+      } while (latest > sample && now() <= freshUntil);
+    } finally {
+      busy = false;
+    }
+  };
 }
 
 // One in-flight frame, no queue. Disposing also releases a pending request.
@@ -104,6 +142,7 @@ function makeWorker() {
 
 // The caller owns camera permission, playback and track cleanup. The model
 // and worker are only fetched when the player opts into hand controls.
+// frame.time is the video callback timestamp in the performance.now() clock.
 export async function startTracking(video, { onFrame, onError, signal }) {
   if (signal?.aborted) throw aborted();
   const base = new URL(import.meta.env.BASE_URL, document.baseURI).href;
@@ -112,10 +151,9 @@ export async function startTracking(video, { onFrame, onError, signal }) {
   let worker,
     engine,
     callback,
-    stopped = false,
-    busy = false;
-  let previousTime = -Infinity,
-    previousVideoTime = -1;
+    stopped = false;
+  let previousVideoTime = -1;
+  let directFrames = typeof VideoFrame === "function";
 
   function stop() {
     if (stopped) return;
@@ -143,7 +181,17 @@ export async function startTracking(video, { onFrame, onError, signal }) {
   async function detect(time) {
     if (worker) {
       try {
-        const frame = await createImageBitmap(video);
+        // Transfer the decoded frame directly where WebCodecs is available.
+        // Some browser/codec pairs expose VideoFrame but reject video sources.
+        let frame;
+        if (directFrames) {
+          try {
+            frame = new VideoFrame(video);
+          } catch {
+            directFrames = false;
+          }
+        }
+        frame ??= await createImageBitmap(video);
         if (stopped) {
           frame.close();
           return;
@@ -162,34 +210,33 @@ export async function startTracking(video, { onFrame, onError, signal }) {
     callback = byVideo ? video.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
   }
 
-  async function tick(time) {
+  const offer = createFramePump(
+    async (time) => {
+      if (stopped || document.hidden || video.readyState < 2 || !video.videoWidth) return;
+      const aspect = video.videoWidth / video.videoHeight;
+      try {
+        const points = await detect(time);
+        if (!stopped) onFrame({ ...read(points, time, aspect), time });
+      } catch (error) {
+        if (!stopped) {
+          stop();
+          onError(error);
+        }
+      }
+    },
+    () => (worker ? 60 : 30),
+  );
+
+  function tick(time) {
     if (stopped) return;
     schedule();
-    // Inference has its own budget. Render and physics stay independent.
-    const interval = worker ? 1000 / 30 : 1000 / 20;
-    if (
-      busy ||
-      document.hidden ||
-      video.readyState < 2 ||
-      !video.videoWidth ||
-      video.currentTime === previousVideoTime ||
-      time - previousTime < interval - 2
-    )
-      return;
-    previousVideoTime = video.currentTime;
-    previousTime = time;
-    busy = true;
-    try {
-      const points = await detect(time);
-      if (!stopped) onFrame(read(points, time, video.videoWidth / video.videoHeight));
-    } catch (error) {
-      if (!stopped) {
-        stop();
-        onError(error);
-      }
-    } finally {
-      busy = false;
+    // requestVideoFrameCallback already identifies new frames, including
+    // browsers with coarsened currentTime. Only RAF needs deduplication.
+    if (!byVideo) {
+      if (video.currentTime === previousVideoTime) return;
+      previousVideoTime = video.currentTime;
     }
+    offer(time);
   }
 
   signal?.addEventListener("abort", stop, { once: true });

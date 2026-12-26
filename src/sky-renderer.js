@@ -1,7 +1,9 @@
 import * as T from "three";
 import { clamp } from "./sky-world.js";
+import { makeHelmet, portraitCameraY } from "./sky-paint.js";
 
 const PI = Math.PI;
+const cameraPitch = -Math.atan2(6.1, 22);
 
 // Bake each rigid body into one vertex-coloured draw call. Static scenery needs
 // no per-frame matrix walk through the thousands of little grass/stone pieces.
@@ -256,7 +258,7 @@ function addPilot(bake, avatar) {
     for (let i = 0; i < 3; i++) box(shell, 0, 0.74 - i * 0.1, 0.249, 0.075, 0.057, 0.027);
     box(0xf33532, 0, 0.88, 0.015, 0.77, 0.2, 0.57);
     box(0xff6951, 0, 0.94, 0.015, 0.77, 0.06, 0.59);
-    // Oversize aviator goggles sit just above the portrait.
+    if (avatar) return;
     const skin = 0xffc184,
       hair = 0x652b25;
     box(skin, 0, 1.4, -0.014, 1.055, 0.97, 0.941);
@@ -282,20 +284,16 @@ function addPilot(bake, avatar) {
       box(hair, sign * 0.501, 1.668, 0.2, 0.176, 0.558, 0.516, 0, 0, sign * -0.08);
       box(0x301932, sign * 0.603, 1.808, -0.04, 0.086, 0.18, 0.718);
       box(0xc8baaf, sign * 0.65, 1.806, 0.01, 0.038, 0.22, 0.235);
-      if (!avatar) {
-        box(0xffffff, sign * 0.222, 1.382, 0.467, 0.255, 0.306, 0.049);
-        box(0x442435, sign * 0.216, 1.364, 0.499, 0.153, 0.26, 0.021);
-        box(0xfffdfa, sign * 0.224 - 0.032, 1.408, 0.514, 0.064, 0.065, 0.018);
-        box(0xff8848, sign * 0.322, 1.17, 0.472, 0.109, 0.049, 0.022);
-        box(0x5e2c26, sign * 0.241, 1.588, 0.494, 0.287, 0.069, 0.074, 0, 0, sign * 0.19);
-      }
+      box(0xffffff, sign * 0.222, 1.382, 0.467, 0.255, 0.306, 0.049);
+      box(0x442435, sign * 0.216, 1.364, 0.499, 0.153, 0.26, 0.021);
+      box(0xfffdfa, sign * 0.224 - 0.032, 1.408, 0.514, 0.064, 0.065, 0.018);
+      box(0xff8848, sign * 0.322, 1.17, 0.472, 0.109, 0.049, 0.022);
+      box(0x5e2c26, sign * 0.241, 1.588, 0.494, 0.287, 0.069, 0.074, 0, 0, sign * 0.19);
     }
-    if (!avatar) {
-      box(0x4e2134, 0, 1.113, 0.47, 0.294, 0.124, 0.06);
-      box(shell, 0, 1.161, 0.509, 0.246, 0.035, 0.02);
-      box(0xe64859, 0, 1.074, 0.506, 0.156, 0.041, 0.02);
-      box(0xfc9858, 0, 1.261, 0.49, 0.102, 0.08, 0.079);
-    }
+    box(0x4e2134, 0, 1.113, 0.47, 0.294, 0.124, 0.06);
+    box(shell, 0, 1.161, 0.509, 0.246, 0.035, 0.02);
+    box(0xe64859, 0, 1.074, 0.506, 0.156, 0.041, 0.02);
+    box(0xfc9858, 0, 1.261, 0.49, 0.102, 0.08, 0.079);
     box(0x432138, 0, 1.902, 0.22, 1.18, 0.192, 0.47);
     for (const dir of [-1, 1]) {
       box(0x102966, dir * 0.313, 1.933, 0.359, 0.574, 0.424, 0.35, 0, 0, dir * -0.103);
@@ -305,12 +303,25 @@ function addPilot(bake, avatar) {
     }
   });
   rig.add(body);
-  if (avatar) {
-    const map = new T.CanvasTexture(avatar);
+  // A separate joint keeps the helmet upright as the suit turns and squashes.
+  const mount = new T.Group();
+  mount.add(rig);
+  const helmet = avatar && makeHelmet(avatar);
+  let head;
+  if (helmet) {
+    const map = new T.CanvasTexture(helmet.image);
     map.colorSpace = T.SRGBColorSpace;
-    const face = new T.Mesh(new T.PlaneGeometry(0.942, 0.942), new T.MeshBasicMaterial({ map, transparent: true }));
-    face.position.set(0, 1.46, 0.525);
-    rig.add(face);
+    head = new T.Mesh(
+      new T.PlaneGeometry(helmet.width, helmet.height),
+      new T.MeshBasicMaterial({ map, alphaTest: 0.45 }),
+    );
+    const casing = bake((_, box) => {
+      box(dark, 0, -0.06, -0.42, 1.4, 1.42, 0.8);
+      box(blue, 0, 0.13, -0.45, 1.46, 1.08, 0.72);
+      for (const sign of [-1, 1]) box(0xe94123, sign * 0.75, -0.125, -0.245, 0.19, 0.43, 0.46);
+    });
+    head.add(casing);
+    mount.add(head);
   }
   for (const dir of [-1, 1]) {
     const arm = bake((add, box) => {
@@ -335,16 +346,28 @@ function addPilot(bake, avatar) {
     scarf.push(band);
   }
   return {
-    rig,
+    rig: mount,
+    release() {
+      if (helmet) helmet.image.width = helmet.image.height = 0;
+    },
     animate(h, t) {
       const v = Math.min(1, Math.abs(h.vx) / 6),
         wave = h.ground ? Math.sin(h.gait) * v : 0.85;
       const bob = h.ground ? 0.072 * Math.abs(wave) + Math.sin(t * 4) * 0.019 : 0;
-      rig.position.set(h.x, h.y + bob, 0);
+      mount.position.set(h.x, h.y + bob, 0);
       rig.visible = !h.flash || Math.sin(t * 37) > -0.29;
       rig.rotation.y = h.face * (0.23 + v * 0.23);
       rig.rotation.z = h.face * (-v * 0.065 + clamp(h.vy * 0.009, -0.09, 0.08));
       rig.scale.set(1 + h.squash * 0.56, 1 - h.squash, 1);
+      if (head) {
+        // Aim toward the inclined camera. Turn a little with the direction
+        // of travel, without ever flipping or stretching the player's face.
+        const lean = rig.rotation.z;
+        head.position.set(-lean * 1.55 + h.face * 0.045, 1.95 - h.squash * 0.9, 0.62);
+        head.rotation.set(cameraPitch, h.face * (0.055 + v * 0.07), lean * 0.56);
+        head.material.color.setHex(rig.visible ? 0xffffff : 0xffc5b3);
+        rig.visible = true;
+      }
       for (const { dir, arm, leg } of limbs) {
         leg.rotation.z = dir * wave * 0.92;
         leg.rotation.x = -dir * wave * 0.75;
@@ -363,7 +386,7 @@ function addPilot(bake, avatar) {
   };
 }
 
-function buildObjects(s, bake) {
+function buildObjects(s, bake, hasPortrait) {
   const marker = bake((add, box) => {
     add("disk", 0xde6413, 0, 0, 0, 0.71, 0.17, 0.71, PI / 2);
     add("disk", 0xffd32d, 0, 0, 0, 0.674, 0.191, 0.674, PI / 2);
@@ -445,7 +468,8 @@ function buildObjects(s, bake) {
       }
       for (const [i, mesh] of bugs.entries()) {
         const b = s.bugs[i];
-        mesh.visible = !b.gone;
+        mesh.visible = !b.gone && Math.abs(b.x - v.cx) < v.width * 0.5 + 1;
+        if (!mesh.visible) continue;
         mesh.position.set(b.x, b.y, 0);
         mesh.scale.y = 1 + Math.sin(t * 8 + b.x) * 0.096;
         mesh.rotation.y = clamp((h.x - b.x) * 0.09, -0.5, 0.5);
@@ -453,7 +477,7 @@ function buildObjects(s, bake) {
       debris.count = s.particles.length;
       for (let i = 0; i < s.particles.length; i++) {
         const q = s.particles[i];
-        matrix.position.set(q.x, q.y, q.z);
+        matrix.position.set(q.x, q.y, q.z - (hasPortrait ? 1.15 : 0));
         matrix.scale.setScalar(Math.min(0.11, q.life * 0.55));
         matrix.rotation.set(q.vy, t * 7, q.vx);
         matrix.updateMatrix();
@@ -474,7 +498,8 @@ export function worldView(canvas, sky, avatar, s, gl, options) {
     camera = new T.OrthographicCamera(-8, 8, 5, -5, 0.1, 100);
   const baker = makeBaker(),
     pilot = addPilot(baker.bake, avatar);
-  const objects = buildObjects(s, baker.bake);
+  const objects = buildObjects(s, baker.bake, !!avatar);
+  camera.rotation.x = cameraPitch;
   baker.release();
   const background = new T.CanvasTexture(sky);
   background.colorSpace = T.SRGBColorSpace;
@@ -497,14 +522,16 @@ export function worldView(canvas, sky, avatar, s, gl, options) {
   return {
     render(s, v) {
       if (canvas.width !== v.w || canvas.height !== v.h) renderer.setSize(v.w, v.h, false);
-      camera.left = -v.width / 2;
-      camera.right = v.width / 2;
-      camera.top = v.height / 2;
-      camera.bottom = -v.height / 2;
-      camera.updateProjectionMatrix();
-      camera.position.set(v.cx, v.cy + 6.1, 22);
-      camera.lookAt(v.cx, v.cy, 0);
-      background.repeat.set(((v.width / v.height) * sky.height) / sky.width, 1);
+      if (camera.right !== v.width / 2 || camera.top !== v.height / 2) {
+        camera.left = -v.width / 2;
+        camera.right = v.width / 2;
+        camera.top = v.height / 2;
+        camera.bottom = -v.height / 2;
+        camera.updateProjectionMatrix();
+        background.repeat.set(((v.width / v.height) * sky.height) / sky.width, 1);
+      }
+      const cy = avatar ? portraitCameraY(s, v) : v.cy;
+      camera.position.set(v.cx, cy + 6.1, 22);
       background.offset.x = 0.13 + s.cx * 0.009;
       objects.animate(v);
       pilot.animate(s.hero, s.elapsed);
@@ -519,6 +546,7 @@ export function worldView(canvas, sky, avatar, s, gl, options) {
         if (o.material?.map) resources.add(o.material.map);
       });
       for (const r of resources) r.dispose();
+      pilot.release();
       renderer.dispose();
     },
   };

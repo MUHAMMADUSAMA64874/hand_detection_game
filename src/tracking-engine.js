@@ -11,8 +11,10 @@ export async function createEngine(base, moduleWorker = false) {
     baseOptions: { modelAssetPath: base + "models/hand_landmarker.task", delegate: "CPU" },
     runningMode: "VIDEO",
     numHands: 1,
-    minHandDetectionConfidence: 0.52,
-    minHandPresenceConfidence: 0.5,
-    minTrackingConfidence: 0.5,
+    // A fast lateral swipe reduces overlap between successive palm boxes.
+    // Keep reacquisition possible while the palm is partly motion blurred.
+    minHandDetectionConfidence: 0.46,
+    minHandPresenceConfidence: 0.45,
+    minTrackingConfidence: 0.4,
   });
 }

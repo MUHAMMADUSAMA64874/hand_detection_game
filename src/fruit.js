@@ -26,13 +26,12 @@ function position(item, time, w, h) {
 
 // A camera sample can skip straight over a fruit. Test the relative movement of
 // the fingertip and the fruit, including the two endpoints of the swipe.
-function intersects(start, end, before, after) {
+function intersects(start, end, before, after, reach) {
   const x = start.x - before.x,
     y = start.y - before.y;
   const dx = end.x - after.x - x,
     dy = end.y - after.y - y;
   const t = clamp(-(x * dx + y * dy) / (dx * dx + dy * dy || 1), 0, 1);
-  const reach = after.r * 1.06;
   return (x + t * dx) ** 2 + (y + t * dy) ** 2 < reach * reach;
 }
 
@@ -44,6 +43,7 @@ export function createRound({ random = Math.random, sound = () => {} } = {}) {
     elapsed = 0,
     next = 1.08;
   let pointer = null,
+    lastSample = -1,
     combo = 0,
     lastCut = -1,
     hitAt = -1,
@@ -166,12 +166,72 @@ export function createRound({ random = Math.random, sound = () => {} } = {}) {
     }
   }
 
+  function resetInput() {
+    pointer = null;
+    lastSample = -1;
+    trail.length = 0;
+  }
+
   function resize(width, height) {
     if (width === w && height === h) return;
     w = width;
     h = height;
-    pointer = null;
-    trail.length = effects.length = 0;
+    resetInput();
+    effects.length = 0;
+  }
+
+  function slice(from, to, hand) {
+    const since = Math.max(from.at, to.at - 0.08);
+    for (let i = objects.length - 1; i >= 0; i--) {
+      const item = objects[i];
+      if (to.at < item.start || to.at > item.start + item.duration) continue;
+      const bomb = item.kind === "bomb";
+      const p = position(item, to.at, w, h);
+      const reach = p.r * (hand ? (bomb ? 0.82 : 1.14) : 1.06);
+      const before = position(item, since, w, h);
+      if (!intersects(from, to, before, p, reach)) {
+        // A camera frame can arrive after the fruit has moved. Also check the
+        // recent path, but never extend a hazard or predict the player's hand.
+        if (!hand || bomb || to.at - item.start < 0.06) continue;
+        const earlier = position(item, Math.max(item.start, since - 0.06), w, h);
+        const later = position(item, to.at - 0.06, w, h);
+        if (!intersects(from, to, earlier, later, reach)) continue;
+      }
+      objects.splice(i, 1);
+      burst(item.kind, p, Math.atan2(to.y - from.y, to.x - from.x));
+      if (!lives) return;
+    }
+  }
+
+  function trace(point, at, hand, held) {
+    if (!point?.active || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+      resetInput();
+      return;
+    }
+    const x = w * clamp(point.x, 0, 1),
+      y = h * clamp(point.y, 0, 1);
+    const tip = trail.at(-1);
+    // Polling can run much faster than the camera. A held position is not
+    // another measurement, and filling the trail with duplicates wastes work.
+    if (tip && tip.x === x && tip.y === y) {
+      if (!held || !hand) {
+        lastSample = at;
+        tip.at = at;
+      }
+      return;
+    }
+    if (hand && at - lastSample > 0.18) resetInput();
+    lastSample = at;
+    const end = { x, y, at };
+    trail.push(end);
+    if (pointer) {
+      // Keep a stable anchor through tiny fluctuations. Consecutive small
+      // movements still add up, even on high-refresh-rate displays.
+      const threshold = hand ? clamp(fruitRadius(w, h) * 0.1, 2.5, 8) : 0.5;
+      if ((x - pointer.x) ** 2 + (y - pointer.y) ** 2 < threshold * threshold) return;
+      slice(pointer, end, hand);
+    }
+    pointer = end;
   }
 
   function update(dt, input = {}) {
@@ -182,35 +242,23 @@ export function createRound({ random = Math.random, sound = () => {} } = {}) {
     if (elapsed - lastCut >= 1 - 1e-8) combo = 0;
     while (next <= elapsed && next < 59.4) spawn(next);
 
-    const end =
-      input.active && Number.isFinite(input.x) && Number.isFinite(input.y)
-        ? { x: w * clamp(input.x, 0, 1), y: h * clamp(input.y, 0, 1), at: elapsed }
-        : null;
-    if (!end || dt > 0.14) {
-      pointer = null;
-      trail.length = 0;
+    // Preserve bends, turnarounds and releases within a single display frame.
+    // The final state may already be the last entry in the sample queue.
+    if (dt > 0.14) resetInput();
+    const samples = dt <= 0.14 ? input.samples : null;
+    let count = samples?.length ?? 0;
+    const last = samples?.[count - 1];
+    if (last && last.active === input.active && last.x === input.x && last.y === input.y) count--;
+    for (let i = 0; i < count && lives; i++) {
+      const at = previous + ((i + 1) * (elapsed - previous)) / (count + 1);
+      trace(samples[i], at, input.hand, false);
     }
-    const length = end && pointer ? Math.hypot(end.x - pointer.x, end.y - pointer.y) : 0;
-    const swiping = length > Math.max(0.5, dt * fruitRadius(w, h) * 1.15);
+    if (lives) trace(input, elapsed, input.hand, samples?.length === 0);
 
     for (let i = objects.length - 1; i >= 0; i--) {
-      const item = objects[i];
-      if (elapsed < item.start) continue;
-      if (elapsed > item.start + item.duration) {
-        objects.splice(i, 1);
-        continue;
-      }
-      if (!swiping) continue;
-      const p = position(item, elapsed, w, h);
-      if (intersects(pointer, end, position(item, previous, w, h), p)) {
-        objects.splice(i, 1);
-        burst(item.kind, p, Math.atan2(end.y - pointer.y, end.x - pointer.x));
-        if (!lives) break;
-      }
+      if (elapsed > objects[i].start + objects[i].duration) objects.splice(i, 1);
     }
-    pointer = end;
-    if (pointer) trail.push(pointer);
-    while (trail.length > 1 && (elapsed - trail[0].at > 0.17 || trail.length > 32)) trail.shift();
+    while (trail.length > 1 && (elapsed - trail[0].at > 0.17 || trail.length > 16)) trail.shift();
     for (let i = effects.length - 1; i >= 0; i--) {
       if (elapsed - effects[i].start >= effects[i].life) effects.splice(i, 1);
     }
@@ -223,10 +271,7 @@ export function createRound({ random = Math.random, sound = () => {} } = {}) {
     objects,
     effects,
     trail,
-    resetInput() {
-      pointer = null;
-      trail.length = 0;
-    },
+    resetInput,
     get elapsed() {
       return elapsed;
     },
@@ -261,11 +306,13 @@ function oval(ctx, x, y, rx, ry, color, angle = 0) {
   ctx.ellipse(x, y, rx, ry, angle, 0, TAU);
   ctx.fill();
 }
+let glint;
 function star(ctx, x, y, size, color) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(size, size);
-  shape(ctx, "M0 -1 Q.12 -.12 1 0 Q.12 .12 0 1 Q-.12 .12 -1 0 Q-.12 -.12 0 -1", color);
+  glint ??= new Path2D("M0 -1 Q.12 -.12 1 0 Q.12 .12 0 1 Q-.12 .12 -1 0 Q-.12 -.12 0 -1");
+  paint(ctx, glint, color);
   ctx.restore();
 }
 function radial(ctx, colors) {
@@ -554,16 +601,21 @@ export function createGame({ canvas, sound }) {
     w,
     h,
     dpr,
+    renderedAt = -1,
+    hand = false,
     disposed = false;
   function resize() {
     const width = Math.max(1, canvas.clientWidth);
     const height = Math.max(1, canvas.clientHeight);
-    // Preserve smooth movement on high-DPI screens without a 4K canvas.
-    const scale = Math.min(globalThis.devicePixelRatio || 1, 2, Math.sqrt(2400000 / (width * height)));
+    // Reserve bandwidth for hand inference. Only the effects layer is
+    // downsampled, leaving the HUD and painted backdrop at native resolution.
+    const budget = hand ? 1_350_000 : 2_400_000;
+    const scale = Math.min(globalThis.devicePixelRatio || 1, 2, Math.sqrt(budget / (width * height)));
     if (w === width && h === height && dpr === scale) return;
     w = width;
     h = height;
     dpr = scale;
+    renderedAt = -1;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     round.resize(w, h);
@@ -573,8 +625,10 @@ export function createGame({ canvas, sound }) {
   function render() {
     if (disposed) return;
     resize();
-    sprites ??= makeSprites(canvas.ownerDocument);
     const { elapsed, damage, trail, effects } = round;
+    if (renderedAt === elapsed) return; // Countdown or paused frame.
+    renderedAt = elapsed;
+    sprites ??= makeSprites(canvas.ownerDocument);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     ctx.save();
@@ -608,10 +662,15 @@ export function createGame({ canvas, sound }) {
   return {
     render,
     update(dt, input) {
-      if (!disposed) round.update(dt, input);
+      if (disposed) return;
+      hand = !!input?.hand;
+      round.update(dt, input);
     },
     getState: round.state,
-    resetInput: round.resetInput,
+    resetInput() {
+      renderedAt = -1;
+      round.resetInput();
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
