@@ -13,6 +13,14 @@ function hand(x = 0.5, gap = 0.14) {
   return points;
 }
 
+function fold(points, ...tips) {
+  for (const tip of tips) {
+    points[tip - 1].y = 0.53;
+    points[tip].y = 0.58;
+  }
+  return points;
+}
+
 test("mirrors the fingertip, reaches the corners and recognizes an open palm", () => {
   const read = createGestureFilter();
   assert.equal(read(hand(0.92), 10, 4 / 3).x, 0);
@@ -20,19 +28,20 @@ test("mirrors the fingertip, reaches the corners and recognizes an open palm", (
   assert.equal(frame.x, 1);
   assert.equal(frame.active, true);
   assert.equal(frame.palm, true);
-  assert.equal(frame.pinch, false);
+  assert.equal(frame.victory, false);
 });
 
-test("pinch uses the size of the palm, compensates for aspect and requires a wider release", () => {
-  for (const ratio of [0.75, 1, 4 / 3, 16 / 9]) {
+test("a resting thumb does not prevent steering and cannot trigger a jump", () => {
+  for (const aspect of [0.75, 1, 4 / 3, 16 / 9]) {
     const read = createGestureFilter();
-    const scale = Math.max(0.12 * ratio, Math.hypot(0.04 * ratio, 0.19)) / ratio;
-    const pose = (gap, time) => read(hand(0.5, gap * scale), time, ratio);
-    assert.equal(pose(0.4, 0).pinch, false);
-    assert.equal(pose(0.18, 40).pinch, true);
-    assert.equal(pose(0.4, 80).pinch, true);
-    assert.equal(pose(0.4, 120).palm, false);
-    assert.equal(pose(0.8, 160).pinch, false);
+    for (const [i, gap] of [0.14, 0.02, 0, 0.14].entries()) {
+      const frame = read(hand(0.5, gap), i * 33, aspect);
+      assert.equal(frame.palm, true);
+      assert.equal(frame.victory, false);
+    }
+    const v = read(fold(hand(0.5, 0.02), 16, 20), 150, aspect);
+    assert.equal(v.palm, false);
+    assert.equal(v.victory, true);
   }
 });
 
@@ -44,20 +53,25 @@ test("filters small jitter but tracks a fast swipe without trailing behind", () 
   assert.ok(read(hand(0.18), 60, 1).x > 0.83);
 });
 
-test("tracking loss resets the pointer, rejects malformed hands and prevents repeat pinches", () => {
+test("loss and malformed frames break a swipe and clear both gestures", () => {
   const read = createGestureFilter();
-  assert.ok(read(hand(0.3, 0.01), 0, 1).pinch);
-  assert.equal(read(null, 40, 1).active, false);
-  assert.equal(read(hand(0.7, 0.01), 80, 1).pinch, false);
-  assert.equal(read(hand(0.7), 120, 1).pinch, false);
-  assert.ok(read(hand(0.4, 0.01), 160, 1).pinch);
-  for (const p of [[], hand(NaN), Array(21).fill({ x: 0, y: 0 })]) {
-    const result = read(p, 200, 1);
+  let t = 0;
+  for (const p of [null, [], hand(NaN), Array(21).fill({ x: 0, y: 0 }), hand(-0.3)]) {
+    assert.equal(read(hand(0.3), (t += 20)).palm, true);
+    const result = read(p, (t += 20));
     assert.equal(result.active, false);
-    assert.equal(result.pinch, false);
+    assert.equal(result.breakStroke, true);
+    assert.equal(result.victory, false);
     assert.equal(result.palm, false);
+    const fresh = read(hand(0.05), (t += 20));
+    assert.equal(fresh.x, 1);
+    assert.equal(fresh.breakStroke, true);
+    assert.equal(read(hand(0.05), (t += 20)).breakStroke, false);
   }
-  assert.equal(read(hand(0.05), 240, 1).x, 1);
+  assert.equal(read(hand(), NaN).active, false);
+  assert.equal(read(hand(), (t += 20), Infinity).active, false);
+  assert.equal(read(hand(), (t += 500)).breakStroke, true);
+  assert.equal(read(hand(), (t += 500)).breakStroke, true);
 });
 
 test("an aborted start never requests the vision model", async () => {
@@ -66,19 +80,66 @@ test("an aborted start never requests the vision model", async () => {
   await assert.rejects(startTracking({}, { signal: ctrl.signal }), { name: "AbortError" });
 });
 
-test("an open palm tolerates one obscured outer finger but rejects a V sign or fist", () => {
-  const read = createGestureFilter();
-  for (const obscured of [12, 16, 20]) {
-    const points = hand();
-    points[obscured] = points[obscured - 3];
-    assert.equal(read(points, 10).palm, true);
+test("a point, three fingers and a closed fist cannot trigger a two-finger jump", () => {
+  for (const tips of [[12, 16, 20], [20], [16], [12], [8, 12, 16, 20]]) {
+    const frame = createGestureFilter()(fold(hand(), ...tips), 0);
+    assert.equal(frame.victory, false);
+    assert.equal(frame.palm, false);
   }
-  const points = hand();
-  for (const i of [20, 16]) points[i] = points[i - 3];
-  assert.equal(read(points, 30).palm, false);
-  for (const i of [12, 8]) points[i] = points[i - 3];
-  assert.equal(read(points, 40).palm, false);
-  assert.equal(read(hand(), Number.NaN).active, false);
+});
+
+test("a bad fingertip sample cannot draw a line across the playfield", () => {
+  const read = createGestureFilter({ shortReach: true });
+  const spike = hand();
+  spike[8].x = 0.12;
+  read(hand(), 0);
+  const glitch = read(spike, 33);
+  assert.equal(glitch.active, false);
+  assert.equal(glitch.breakStroke, true);
+  const recovered = read(hand(), 66);
+  assert.equal(recovered.active, true);
+  assert.equal(recovered.breakStroke, true);
+  assert.equal(recovered.x, 0.5);
+  const swipe = read(hand(0.18), 99);
+  assert.equal(swipe.x, 1);
+  assert.equal(swipe.breakStroke, false);
+});
+
+test("short reach index slicing stops on a fist, but the trainer can still sample it", () => {
+  const read = createGestureFilter({ shortReach: true });
+  const fist = fold(hand(), 8, 12, 16, 20);
+  const point = fold(hand(), 12, 16, 20);
+  assert.equal(read(point, 0).active, true);
+  assert.equal(read(fist, 30).active, false);
+  assert.equal(read(fist, 60).active, false);
+  assert.equal(read(point, 90).breakStroke, true);
+  assert.equal(createGestureFilter()(fist, 0).active, true);
+  assert.equal(createGestureFilter({ tool: "palm", shortReach: true })(fist, 0).active, true);
+});
+
+test("settled index filters alternating camera noise but the first fast cut is immediate", () => {
+  const read = createGestureFilter({ shortReach: true });
+  let worst = 0;
+  for (let i = 0; i < 40; i++) {
+    const delta = i < 10 ? 0 : i % 2 ? 0.006 : -0.006;
+    const sample = read(hand(0.5 + delta), i * 33);
+    worst = Math.max(worst, Math.abs(sample.x - 0.5) * 1280);
+  }
+  assert.ok(worst < 2.8, "Cursor shifted " + worst + " pixels");
+  assert.equal(read(hand(0.15), 40 * 33).x, 1);
+  assert.equal(read(hand(0.85), 41 * 33).x, 0);
+});
+
+test("a short, slow movement accumulates despite the jitter filter", () => {
+  const read = createGestureFilter({ shortReach: true });
+  read(hand(), 0);
+  let x = 0.5;
+  for (let i = 1; i <= 60; i++) {
+    const next = read(hand(0.5 - i * 0.001), i * 33).x;
+    assert.ok(next >= x);
+    x = next;
+  }
+  assert.ok(x > 0.58 && x < 0.6);
 });
 
 test("damps still-hand noise at low FPS and follows swipes and reversals in one frame", () => {

@@ -475,3 +475,99 @@ body:has(#arena:not([hidden])) {
 #sheet:has(#pilot-look) {
   gap: 12px;
 }
+
+/* The blade choice and local trainer share the game setup sheet. */
+#sheet:has(#train) {
+  gap: 13px;
+}
+.blade {
+  display: flex;
+  border: 2px solid #8fc9fb;
+  border-radius: 18px;
+  padding: 5px;
+  background: #ddf2ff;
+  min-width: 0;
+  margin: 0;
+}
+.blade legend {
+  font:
+    900 14px/1.1 Nunito,
+    sans-serif;
+  color: #174b87;
+  padding: 0 8px;
+}
+.blade label {
+  flex: 1;
+  position: relative;
+  cursor: pointer;
+}
+.blade input {
+  opacity: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.blade span {
+  display: block;
+  padding: 10px 0;
+  border-radius: 12px;
+  font-weight: 900;
+}
+.blade :checked + span {
+  background: #0a488f;
+  color: #fff;
+  box-shadow: 0 3px #052d5a;
+}
+.blade :focus-visible + span {
+  outline: 3px solid #e6621f;
+}
+.training-actions {
+  display: flex;
+  gap: 4px 14px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+#sheet .training-actions button {
+  font-size: 15px;
+  padding: 7px 3px;
+}
+#sheet:has(.lesson) {
+  gap: 12px;
+}
+.hand-guide.target::before {
+  content: "";
+  z-index: 1;
+  position: absolute;
+  border-radius: 50%;
+  width: 19%;
+  aspect-ratio: 1;
+  border: 3px dashed white;
+  box-shadow:
+    0 0 0 2px #082a6080,
+    inset 0 0 0 2px #082a6080;
+}
+#step {
+  font-size: 14px;
+  color: #365981;
+  font-weight: 900;
+}
+#hold {
+  width: 90%;
+  height: 16px;
+  accent-color: #009763;
+}
+#sheet:has(.lesson) #status {
+  min-height: 2.85em;
+}
+@media (max-height: 720px) {
+  #sheet:has(#train) {
+    gap: 10px;
+    padding-block: 22px 14px;
+  }
+  #sheet:has(#train) .description {
+    font-size: 15px;
+  }
+}

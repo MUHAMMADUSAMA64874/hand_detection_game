@@ -1,3 +1,4 @@
+import { createSteering } from "./hand-motion.js";
 import { createPath } from "./swipe-path.js";
 import { $ } from "./ui.js";
 
@@ -6,12 +7,13 @@ export function controls({ isPlaying, isSky, useHand, pause }) {
     held = new Map();
   const path = createPath();
   const input = { samples: path.samples, hand: false, x: 0.5, y: 0.5, active: false, axis: 0, jump: false };
-  let pinched = false,
+  let steer = createSteering(),
     seen = 0;
-  function reset() {
+  function reset(centre = 0.5) {
     keys.clear();
     held.clear();
-    input.active = input.jump = pinched = false;
+    input.active = input.jump = input.victory = input.palm = false;
+    steer = createSteering(centre);
     path.reset();
     input.axis = 0;
     seen = performance.now();
@@ -48,7 +50,7 @@ export function controls({ isPlaying, isSky, useHand, pause }) {
 
   for (const button of document.querySelectorAll("#steer button")) {
     button.onpointerdown = (e) => {
-      if (!isPlaying()) return;
+      if (!isPlaying() || useHand()) return;
       button.setPointerCapture(e.pointerId);
       input.active = false;
       if (button.dataset.axis) held.set(e.pointerId, Number(button.dataset.axis));
@@ -69,11 +71,11 @@ export function controls({ isPlaying, isSky, useHand, pause }) {
       if (!e.repeat) pause();
       return;
     }
-    if (!isSky() || ![...jumps, ...left, ...right].includes(e.code)) return;
+    if (useHand() || !isSky() || ![...jumps, ...left, ...right].includes(e.code)) return;
     e.preventDefault();
     if (e.repeat) return;
     if (jumps.includes(e.code)) input.jump = true;
-    else if (!useHand()) input.active = false;
+    else input.active = false;
     keys.add(e.code);
   });
   addEventListener("keyup", (e) => keys.delete(e.code));
@@ -84,15 +86,19 @@ export function controls({ isPlaying, isSky, useHand, pause }) {
   return {
     reset,
     frame(hand) {
-      if (!isSky() && isPlaying()) path.add(hand, hand.time ?? performance.now());
+      if (isSky()) {
+        const movement = steer(hand);
+        input.axis = movement.axis;
+        input.victory = hand.victory;
+        input.palm = hand.palm;
+        if (isPlaying() && movement.jump) input.jump = true;
+      } else if (isPlaying()) path.add(hand, hand.time ?? performance.now());
       input.active = hand.active;
       if (hand.active) {
-        input.x = hand.x;
-        input.y = hand.y;
+        input.x = isSky() ? hand.palmX : hand.x;
+        input.y = isSky() ? hand.palmY : hand.y;
         seen = performance.now();
-        if (hand.pinch && !pinched && isPlaying()) input.jump = true;
       }
-      pinched = hand.pinch;
     },
     lostFor() {
       return performance.now() - seen;
@@ -106,6 +112,10 @@ export function controls({ isPlaying, isSky, useHand, pause }) {
       if (input.hand && input.active && performance.now() - seen > 180) {
         input.active = false;
         if (!isSky()) path.add(input, performance.now());
+      }
+      if (input.hand) {
+        if (performance.now() - seen > 140) input.axis = 0;
+        return input;
       }
       const down = (codes) => codes.some((code) => keys.has(code));
       input.axis = Number(down(right)) - Number(down(left));

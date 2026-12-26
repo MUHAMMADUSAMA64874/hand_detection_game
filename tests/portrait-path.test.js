@@ -65,3 +65,44 @@ test("The avatar guard rejects empty and flat textures", () => {
   data[0] = data[1] = data[2] = 80;
   assert.equal(hasPicture(data), true);
 });
+
+test("camera timing preserves a fast turn within a slow display frame", () => {
+  const path = createPath();
+  const game = createRound();
+  game.resize(1000, 700);
+  for (const [time, x] of [
+    [500, 0.1],
+    [502, 0.27],
+    [548, 0.46],
+  ]) {
+    path.add({ active: true, x, y: 0.1 }, time);
+  }
+  game.update(0.05, { active: true, hand: true, x: 0.46, y: 0.1, samples: path.samples });
+  const [a, b, c] = game.trail;
+  assert.ok(Math.abs(b.at - a.at - 0.002) < 1e-8);
+  assert.ok(Math.abs(c.at - b.at - 0.046) < 1e-8);
+});
+
+test("a reset or restarted video clock does not join reacquired positions", () => {
+  for (const [time, breakStroke] of [
+    [140, true],
+    [90, false],
+  ]) {
+    const path = createPath();
+    const game = createRound();
+    game.resize(1000, 700);
+    const from = { active: true, x: 0.1, y: 0.53 };
+    const to = { active: true, x: 0.36, y: 0.53 };
+    path.add(from, 100);
+    game.update(0.01, { ...from, hand: true, samples: path.samples });
+    path.consume();
+    path.add({ ...to, breakStroke }, time);
+    game.update(0.01, { ...to, hand: true, samples: path.samples });
+    assert.equal(game.state().score, 0);
+    assert.equal(game.trail.length, 1);
+    path.consume();
+    path.add(from, time + 17);
+    game.update(0.017, { ...from, hand: true, samples: path.samples });
+    assert.equal(game.state().score, 10);
+  }
+});

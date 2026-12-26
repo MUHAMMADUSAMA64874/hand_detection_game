@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createSteering } from "../src/hand-motion.js";
 import { newRun } from "../src/sky-world.js";
 
 // Simulate a player steering to the right and timing jumps just before the
@@ -109,4 +110,47 @@ test("Touching a flag while airborne counts exactly once", () => {
   assert.equal(s.hero.ground, null);
   assert.equal(s.atFlag, 4);
   assert.equal(s.point, 50);
+});
+
+test("open-palm steering and two-finger jumps clear the whole course using only camera samples", () => {
+  for (const fps of [10, 15, 30]) {
+    const s = newRun();
+    const steer = createSteering();
+    let axis = 0,
+      holdUntil = -1,
+      jumps = 0;
+    for (let frame = 0; frame < 60 * 45 && !s.over; frame++) {
+      let jump = false;
+      // The 60 Hz display holds direction between camera frames. A jump is
+      // consumed once, even if the player keeps showing two fingers.
+      if (frame % (60 / fps) === 0) {
+        const time = (frame * 1000) / 60;
+        const h = s.hero;
+        const nearLedge = h.ground && h.ground.right - h.x < 1;
+        const approaching = h.ground && s.bugs.some((b) => !b.gone && b.x > h.x && b.x - h.x < 2.4);
+        if (nearLedge || approaching) holdUntil = time + 120;
+        const victory = time <= holdUntil;
+        ({ axis, jump } = steer({ active: true, time, palmX: 0.62, palm: !victory, victory }));
+        if (jump) jumps++;
+      }
+      s.step(1 / 60, { hand: true, active: true, axis, jump });
+    }
+    assert.equal(s.won, true, `${fps} fps camera`);
+    assert.equal(s.lives, 3);
+    assert.equal(jumps, s.islands.length - 1 + s.bugs.length);
+  }
+});
+
+test("a neutral hand axis ignores an off-centre fingertip on either side", () => {
+  for (const x of [0.18, 0.82]) {
+    const s = newRun();
+    const steer = createSteering(0.56);
+    for (let i = 0; i < 30; i++) {
+      const motion = steer({ time: i * 40, active: true, palm: true, palmX: 0.56 });
+      assert.equal(motion.axis, 0);
+      s.step(0.04, { hand: true, active: true, x, ...motion });
+    }
+    assert.equal(s.hero.x, 0);
+    assert.equal(s.hero.vx, 0);
+  }
 });

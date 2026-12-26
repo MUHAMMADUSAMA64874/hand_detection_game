@@ -237,3 +237,101 @@ test("holding still keeps one trail point ready for the next visible swipe", () 
   assert.equal(game.trail.length, 2);
   assert.equal(game.state().score, 10);
 });
+
+test("small hand jitter leaves the visible trail stable between camera samples", () => {
+  const game = singleTarget();
+  for (let n = 0; n < 18; n++) {
+    const p = control(n % 2 ? 0.5 : 0.502, 0.5);
+    game.update(1 / 120, { ...p, hand: true, samples: [p] });
+    game.update(1 / 120, { ...p, hand: true, samples: [] });
+  }
+  assert.equal(game.state().score, 0);
+  assert.equal(game.trail.length, 1);
+  assert.equal(game.cursor.x, 502);
+});
+
+test("the ring eases between measurements while the actual swipe scores immediately", () => {
+  const game = singleTarget();
+  const left = control(0.35, 0.5);
+  const right = control(0.65, 0.5);
+  game.update(1 / 120, { ...left, hand: true, samples: [left] });
+  game.update(1 / 120, { ...right, hand: true, samples: [right] });
+  assert.equal(game.state().score, 10);
+  assert.equal(game.trail.at(-1).x, 650);
+  const first = game.cursor.x;
+  assert.ok(first >= 640 && first < 650);
+  for (let i = 0; i < 6; i++) game.update(1 / 120, { ...right, hand: true, samples: [] });
+  assert.ok(game.cursor.x > first && game.cursor.x <= 650);
+  assert.ok(650 - game.cursor.x < 0.25);
+  assert.equal(game.trail.length, 2);
+});
+
+test("brief loss fades the cursor but instantly breaks all scoring and drawing connections", () => {
+  const game = singleTarget("bomb");
+  game.update(0.02, { ...control(0.1), hand: true });
+  game.update(0.016, { ...still, hand: true });
+  assert.ok(game.cursor.alpha > 0 && game.cursor.alpha < 1);
+  assert.equal(game.trail.length, 0);
+  game.update(0.016, { ...control(0.9), hand: true });
+  assert.equal(game.state().lives, 3);
+  assert.equal(game.cursor.x, 900);
+  assert.equal(game.cursor.alpha, 1);
+  for (let n = 0; n < 10; n++) game.update(0.016, { ...still, hand: true });
+  assert.equal(game.cursor.alpha, 0);
+  game.update(0.01, control(0.33));
+  assert.equal(game.cursor.x, 330);
+  game.resetInput();
+  assert.equal(game.cursor.alpha, 0);
+});
+
+
+test("a delayed hand flick catches a rising fruit at slow and fast display rates", () => {
+  for (const [width, height, y] of [
+    [1280, 720, 0.71],
+    [360, 800, 0.67],
+  ]) {
+    for (const fps of [12.5, 15, 24, 30, 60]) {
+      for (const latency of [30, 60, 90, 120, 140]) {
+        let clock = 5000;
+        const dt = 1 / fps;
+        const game = createRound({ now: () => clock });
+        game.resize(width, height);
+        game.update(0.4, still);
+        // The apple is 220 ms into its flight as the camera sees the
+        // finger cross its lane. Inference delivers the samples later.
+        const start = 0.4 + 1.5 * dt - latency / 1000 - 0.22;
+        game.objects.splice(0, game.objects.length, {
+          ...game.objects[0], lane: 0.5, drift: 0, start, duration: 1.6, apex: 0.225,
+        });
+        for (const x of [0.27, 0.73]) {
+          clock += dt * 1000;
+          const p = { ...control(x, y), time: clock - latency };
+          game.update(dt, { ...p, hand: true, samples: [p] });
+        }
+        assert.equal(game.state().score, 10, `${width}px / ${fps} fps / ${latency} ms`);
+      }
+    }
+  }
+});
+
+test("camera timestamps never rewind bombs or expand the compensation window for stale samples", () => {
+  for (const [kind, latency] of [
+    ["bomb", 140],
+    ["apple", 350],
+  ]) {
+    let clock = 5000;
+    const game = createRound({ now: () => clock });
+    game.resize(360, 800);
+    game.update(0.4, still);
+    game.objects.splice(0, game.objects.length, {
+      ...game.objects[0], kind, lane: 0.5, drift: 0, start: 0.16, duration: 1.6, apex: 0.225,
+    });
+    for (const x of [0.27, 0.73]) {
+      clock += 80;
+      const p = { ...control(x, 0.67), time: clock - latency };
+      game.update(0.08, { ...p, hand: true, samples: [p] });
+    }
+    assert.equal(game.state().score, 0);
+    assert.equal(game.state().lives, 3);
+  }
+});

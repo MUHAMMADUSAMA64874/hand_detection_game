@@ -1,63 +1,114 @@
+import { classifyPose } from "./pose-model.js";
+import { handShape, predictPersonal } from "./hand-motion.js";
 const clamp = (value) => Math.max(0, Math.min(1, value));
-const noHand = Object.freeze({ active: false, x: 0.5, y: 0.5, palm: false, pinch: false });
+const noHand = Object.freeze({
+  active: false,
+  x: 0.5,
+  y: 0.5,
+  palm: false,
+  victory: false,
+  breakStroke: true,
+});
 
-// Coordinates use the displayed (mirrored) camera orientation. Leave reach
-// margins so the player can hit the screen edges without losing the hand.
-export function createGestureFilter() {
-  let x,
-    y,
+// Suppress small oscillations while letting a real swipe through in the
+// current frame. Use accumulated displacement so a slow drag still moves.
+function smooth(previous, current, elapsed, noise, steady = 0) {
+  if (!previous || elapsed > 165 || elapsed <= 0) return current;
+  const dx = current.x - previous.x,
+    dy = current.y - previous.y;
+  const distance = Math.hypot(dx, dy);
+  const dead = 0.0026 + noise * 0.35;
+  const t = clamp((distance - dead) / (0.018 + 0.055 * steady + noise * 0.42));
+  let blend = t * t * (3 - 2 * t);
+  const rest = 1 - Math.exp(-Math.min(elapsed, 30) / (124 + 90 * steady));
+  blend += rest * (1 - blend) * clamp((distance - 0.00065) / dead);
+  return { x: previous.x + dx * blend, y: previous.y + dy * blend };
+}
+
+export function createGestureFilter({ tool = "index", profile = null, shortReach = false } = {}) {
+  let moved,
     previous,
-    pinched = false,
-    waitForRelease = false;
-
+    aim,
+    palm,
+    lastRaw,
+    badTip = false;
   function lost() {
-    previous = undefined;
-    if (pinched) waitForRelease = true;
-    pinched = false;
+    previous = aim = palm = lastRaw = undefined;
+    badTip = false;
     return noHand;
   }
-
   return function read(points, time, aspect = 1) {
-    if (points?.length !== 21 || !Number.isFinite(time) || !Number.isFinite(aspect) || aspect <= 0) {
+    if (
+      !Number.isFinite(time) ||
+      !Number.isFinite(aspect) ||
+      aspect <= 0 ||
+      points?.length !== 21 ||
+      points.some((p) => !Number.isFinite(p?.x) || !Number.isFinite(p?.y))
+    )
       return lost();
-    }
-    for (const point of points) {
-      if (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)) return lost();
-    }
     const dist = (a, b) => Math.hypot((points[a].x - points[b].x) * aspect, points[a].y - points[b].y);
     const size = Math.max(dist(0, 9), dist(5, 17));
     if (size < 0.035) return lost();
-
-    const gap = dist(4, 8) / size;
-    // Separate entry/release thresholds prevent a held pinch from generating
-    // extra jumps due to landmark jitter or a brief tracking dropout.
-    if (gap >= 0.5) waitForRelease = false;
-    pinched = !waitForRelease && gap < (pinched ? 0.5 : 0.31);
-    // A foreshortened little finger often disappears on a tilted palm.
-    // Require the index and at least two other extended fingers.
-    const extended = (tip) =>
-      dist(tip, 0) > dist(tip - 2, 0) * 1.12 && dist(tip, tip - 3) > dist(tip - 2, tip - 3) * 1.34;
-    const palm =
-      gap >= 0.5 && extended(8) && Number(extended(12)) + Number(extended(16)) + Number(extended(20)) >= 2;
-    const targetX = clamp((0.89 - points[8].x) / 0.78);
-    const targetY = clamp((points[8].y - 0.085) / 0.78);
+    const mean = (k) => (points[0][k] * 2 + points[5][k] + points[9][k] + points[13][k] + points[17][k]) / 6;
+    const px = 1 - mean("x"),
+      py = mean("y");
+    const tipX = 1 - points[8].x,
+      tipY = points[8].y;
+    if (px < -0.04 || px > 1.04 || py < -0.04 || py > 1.04) return lost();
     const elapsed = time - previous;
-    if (previous === undefined || elapsed > 160 || elapsed <= 0) {
-      x = targetX;
-      y = targetY;
-    } else {
-      // At rest, even slow cameras need a little damping. Ramp smoothly to
-      // the measured tip on a swipe, including the first frame of a reversal.
-      const distance = Math.hypot(targetX - x, targetY - y);
-      const ramp = Math.max(0.014, Math.min(0.028, elapsed * 0.00065));
-      const motion = clamp((distance - 0.004) / ramp);
-      const follow = motion * motion * (3 - 2 * motion);
-      const blend = 1 - (1 - follow) * Math.exp(-Math.min(elapsed, 42) / 78);
-      x += (targetX - x) * blend;
-      y += (targetY - y) * blend;
+    let breakStroke = !lastRaw || elapsed > 165 || elapsed <= 0;
+    const shape = handShape(points, aspect);
+    // Let the trained model distinguish a palm from a curled or three-finger
+    // pose. Short transitions are handled by steering's time-based grace period.
+    const pose = predictPersonal(profile, shape, classifyPose(points, aspect));
+    const sidePalm = tool === "palm";
+    // An occluded or folded index often snaps back onto the wrist. Stop
+    // the blade here so reacquisition can't cut across the board.
+    if (shortReach && !sidePalm && shape[0] < 0.15) return lost();
+    const origin = profile?.origin;
+    const radiusX = sidePalm ? 0.27 : 0.32,
+      radiusY = sidePalm ? 0.255 : 0.31;
+    const centreX = origin?.[sidePalm ? 0 : 2] ?? 0.5;
+    const centreY = origin?.[sidePalm ? 1 : 3] ?? (sidePalm ? 0.55 : 0.425);
+    // Ignore isolated index glitches relative to a stable knuckle. A fast
+    // whole-hand swipe translates both together and is never rate-limited.
+    if (!sidePalm && !breakStroke) {
+      const jump = Math.hypot((tipX - lastRaw.tx) * aspect, tipY - lastRaw.ty);
+      const body = Math.hypot((px - lastRaw.x) * aspect, py - lastRaw.y);
+      if (jump > Math.max(0.17, size * 0.86) && body < jump * 0.24 && !badTip) {
+        badTip = true;
+        return { ...noHand, palmX: px, palmY: py, tipX, tipY };
+      }
+      if (badTip) breakStroke = true;
     }
+    badTip = false;
+    const mx = sidePalm ? px : tipX,
+      my = sidePalm ? py : tipY;
+    const target =
+      shortReach || sidePalm || profile
+        ? { x: clamp(0.5 + (mx - centreX) / (2 * radiusX)), y: clamp(0.5 + (my - centreY) / (2 * radiusY)) }
+        : { x: clamp((mx - 0.11) / 0.78), y: clamp((my - 0.085) / 0.78) };
+    const noise = profile?.noise ?? 0.003;
+    // A stationary fingertip is noisier than a palm. Keep extra damping
+    // during a hold, releasing it immediately for a swipe and through turns.
+    if (breakStroke || Math.hypot(target.x - aim.x, target.y - aim.y) > 0.036) moved = time;
+    const steady = shortReach ? clamp((time - moved - 150) / 100) : 0;
+    aim = smooth(breakStroke ? null : aim, target, elapsed, noise, steady);
+    palm = smooth(breakStroke ? null : palm, { x: px, y: py }, elapsed, 0.002);
     previous = time;
-    return { active: true, x, y, pinch: pinched, palm };
+    lastRaw = { x: px, y: py, tx: tipX, ty: tipY };
+    return {
+      active: true,
+      ...aim,
+      palmX: palm.x,
+      palmY: palm.y,
+      tipX,
+      tipY,
+      shape,
+      palm: pose === "palm",
+      victory: pose === "victory",
+      breakStroke,
+    };
   };
 }
 
@@ -140,10 +191,10 @@ function makeWorker() {
 // The caller owns camera permission, playback and track cleanup. The model
 // and worker are only fetched when the player opts into hand controls.
 // frame.time is the video callback timestamp in the performance.now() clock.
-export async function startTracking(video, { onFrame, onError, signal, assets }) {
+export async function startTracking(video, { onFrame, onError, signal, assets, options }) {
   if (signal?.aborted) throw aborted();
   const base = new URL(import.meta.env.BASE_URL, document.baseURI).href;
-  const read = createGestureFilter();
+  const read = createGestureFilter(options);
   const byVideo = typeof video.requestVideoFrameCallback === "function";
   let worker,
     engine,

@@ -111,7 +111,16 @@ export function newRun(sound = () => {}) {
       return;
     }
     const spot = islands[s.atFlag];
-    Object.assign(hero, { x: spot.mid, y: spot.y, vx: 0, vy: 0, ground: spot, flash: 1.15, squash: 0, face: 1 });
+    Object.assign(hero, {
+      x: spot.mid,
+      y: spot.y,
+      vx: 0,
+      vy: 0,
+      ground: spot,
+      flash: 1.15,
+      squash: 0,
+      face: 1,
+    });
     grace = 0.13;
     queued = 0;
     stun = 0.28;
@@ -215,7 +224,7 @@ export function newRun(sound = () => {}) {
   }
   function step(dt, input = {}) {
     if (s.over || !Number.isFinite(dt) || dt <= 0) return;
-    const dx = input.active && Number.isFinite(input.x) ? input.x - 0.5 : 0;
+    const dx = !input.hand && input.active && Number.isFinite(input.x) ? input.x - 0.5 : 0;
     const axis = clamp(
       input.axis || (Math.abs(dx) > 0.085 ? Math.sign(dx) * clamp(Math.abs(dx) * 5, 0.65, 1) : 0),
       -1,

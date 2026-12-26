@@ -18,6 +18,7 @@ import { createCameraSession } from "./camera-session.js";
 import { startTracking } from "./tracking.js";
 import { mountEditor } from "./avatar.js";
 import { loadStyle, saveStyle, pilotStyle, choices, drawPilot } from "./pilot.js";
+import { poses, trainer, validProfile } from "./hand-motion.js";
 import { controls } from "./controls.js";
 
 const lobby = $("#lobby"),
@@ -37,6 +38,15 @@ let phase = "menu",
   hand = true,
   game,
   avatar;
+let fruitTool = read("blade") === "palm" ? "palm" : "index";
+let profile = null;
+try {
+  const saved = JSON.parse(read("hand-v1"));
+  if (validProfile(saved)) profile = saved;
+} catch {
+  /* Invalid local data falls back to the built-in model. */
+}
+let jumpUntil = 0;
 let autoFace = read("auto-face") !== "off";
 // Only the cartoon settings survive a visit. No crop or facial landmarks.
 let pilot = loadStyle();
@@ -128,7 +138,7 @@ scores();
 function mode(value) {
   hand = value;
   $("input[value=" + (hand ? "hand" : "pointer") + "]").checked = true;
-  $("#jump-hint").textContent = hand ? "Move & pinch to jump" : "Move & tap to jump";
+  $("#jump-hint").textContent = hand ? "Two fingers to jump" : "Move & tap to jump";
 }
 $(".controls").onchange = (e) => mode(e.target.value === "hand");
 
@@ -190,14 +200,14 @@ function instructions(useHand = hand) {
   if (sky()) {
     return (
       (useHand
-        ? "Move your finger left or right to run. Center it to stop. Pinch thumb and index finger to jump."
+        ? "Move your open palm a little left or right. Center to stop. Raise index and middle fingers to jump. Open your palm again for the next jump."
         : "Steer with your mouse or arrow keys. Click or press Space to jump. On touchscreens, use the arrow buttons.") +
       " Jump at the white arrows, dodge or stomp the bugs and reach the checkered flag."
     );
   }
   return (
     (useHand
-      ? "Swipe your index finger through the fruit."
+      ? "Swipe through fruit with the selected control. Keep one hand in view."
       : "Sweep your mouse or drag a finger through the fruit.") +
     " Chain slices within a second for a bonus. Avoid the bombs. You have 60 seconds and three lives."
   );
@@ -205,9 +215,9 @@ function instructions(useHand = hand) {
 $("#help").onclick = () => {
   dialog(
     "How to play",
-    '<div class="box"><h3>Fruit Frenzy</h3>Slice with your fingertip, mouse or touch. Chain fruit for extra points. Bombs cost a life.</div>' +
-      '<div class="box"><h3>Skybound</h3>Move your hand to run. Pinch to jump. You can also use arrows and Space, or tap the on-screen controls. Create a cartoon pilot from one photo.</div>' +
-      '<p class="fine">Pause with P or Esc. Photos stay in memory during setup. Only cartoon settings, preferences and scores are saved in this browser.</p>' +
+    '<div class="box"><h3>Fruit Frenzy</h3>Slice with your index finger or palm. Mouse and touch work in manual mode. Chain fruit for extra points. Bombs cost a life.</div>' +
+      '<div class="box"><h3>Skybound</h3>Move your open palm sideways to run. Center to stop. Show two fingers to jump, then reopen your palm. In manual mode use arrows and Space, or tap the on-screen controls. Create a cartoon pilot from one photo.</div>' +
+      '<p class="fine">Pause with P or Esc. Photos stay in memory during setup. Cartoon settings, hand training, preferences and scores stay in this browser.</p>' +
       button("ok", "Got it"),
   );
   $("#ok").onclick = home;
@@ -235,6 +245,28 @@ function editor() {
     onCancel: showSetup,
   });
 }
+function bladePicker() {
+  return (
+    '<fieldset class="blade"><legend>Slice with</legend>' +
+    [
+      ["index", "Index finger"],
+      ["palm", "Palm"],
+    ]
+      .map(
+        ([value, title]) =>
+          '<label><input type="radio" name="blade" value="' +
+          value +
+          '" ' +
+          (fruitTool === value ? "checked" : "") +
+          "><span>" +
+          title +
+          "</span></label>",
+      )
+      .join("") +
+    "</fieldset>"
+  );
+}
+
 function showSetup(error = "") {
   phase = "setup";
   const hero =
@@ -244,7 +276,7 @@ function showSetup(error = "") {
     "</div>";
   dialog(
     names[selected],
-    (sky() ? hero : "") +
+    (sky() ? hero : hand ? bladePicker() : "") +
       (sky() && avatar && !remembered
         ? '<p class="fine">Storage unavailable. Your hero will last for this tab.</p>'
         : "") +
@@ -257,13 +289,15 @@ function showSetup(error = "") {
       instructions() +
       "</p>" +
       (error ? '<p role="alert" class="error">' + error + "</p>" : "") +
-      (hand
-        ? '<p class="fine">Hand tracking uses your camera. Video stays on this device. No microphone.</p>'
-        : "") +
+      (hand ? '<p class="fine">Video stays on this device. No microphone.</p>' : "") +
       '<div class="stack">' +
       (hand
         ? button("start", "Enable camera", "camera") +
-          button("switch", "Play without camera", "mouse", "secondary")
+          button("switch", "Play without camera", "mouse", "secondary") +
+          '<div class="training-actions">' +
+          button("train", profile ? "Retrain hand" : "Train my hand", "hand", "link") +
+          (profile ? button("reset-training", "Reset training", "", "link") : "") +
+          "</div>"
         : button("start", "Start game", "play") +
           button("switch", "Use hand tracking", "hand", "secondary")) +
       "</div>",
@@ -281,6 +315,24 @@ function showSetup(error = "") {
         showSetup();
       };
     }
+  }
+  if (hand) {
+    if (!sky())
+      $(".blade").onchange = (event) => {
+        fruitTool = event.target.value;
+        write("blade", fruitTool);
+      };
+    $("#train").onclick = () => begin("train");
+    if (profile)
+      $("#reset-training").onclick = () => {
+        profile = null;
+        try {
+          localStorage.removeItem("motion-arcade:hand-v1");
+        } catch {
+          /* Session only */
+        }
+        showSetup();
+      };
   }
   $("#start").onclick = begin;
   $("#switch").onclick = () => {
@@ -354,27 +406,55 @@ function prepareHero(signal, assets) {
   return () => done;
 }
 
-async function begin() {
+function trained(result) {
+  stop();
+  phase = "setup";
+  if (!validProfile(result))
+    return showSetup("Couldn’t save those poses. Try again with your whole hand in view.");
+  profile = result;
+  const stored = JSON.stringify(profile);
+  write("hand-v1", stored);
+  dialog(
+    "Hand trained",
+    '<p>Both games now use your gestures and center position.</p><p class="fine">' +
+      (read("hand-v1") === stored
+        ? "Saved in this browser. Reset training anytime in game setup."
+        : "Browser storage is unavailable. Your training lasts for this tab.") +
+      "</p>" +
+      button("done", "Back to " + names[selected], "play"),
+    showSetup,
+  );
+  $("#done").onclick = () => showSetup();
+}
+
+async function begin(intent) {
+  const learn = intent === "train" ? trainer() : null;
   primeAudio();
   stop();
   if (!hand) return launch();
   phase = "loading";
   capture = new AbortController();
   const { signal } = capture;
-  const needsPhoto = sky() && !game && !avatar && autoFace;
+  const needsPhoto = !learn && sky() && !game && !avatar && autoFace;
   dialog(
-    "Hand tracking",
+    learn ? "Train my hand" : "Hand tracking",
     '<div class="hand-guide">' +
       icon("camera") +
       '<video id="align" hidden muted playsinline autoplay aria-label="Mirrored camera preview"></video>' +
       '<span id="dot" hidden></span></div>' +
+      (learn
+        ? '<div class="lesson" hidden><span id="step"></span><h3 id="pose"></h3><progress id="hold" max="1" value="0" aria-label="Hold gesture"></progress></div>'
+        : "") +
       (needsPhoto
         ? '<div id="portrait" role="status" hidden><span id="portrait-note">Preparing your hero…</span>' +
           button("skip-photo", "Skip", "", "link") +
           "</div>"
         : "") +
       '<p id="status" role="status">Choose <strong>Allow</strong> in your browser’s camera prompt to see your preview.</p>' +
-      button("fallback", "Play without camera", "mouse", "secondary"),
+      (learn
+        ? '<p class="fine">Only hand measurements are saved in this browser. No photos or video.</p>' +
+          button("fallback", "Cancel training", "", "secondary")
+        : button("fallback", "Play without camera", "mouse", "secondary")),
     () => {
       stop();
       if (game) pause();
@@ -382,6 +462,7 @@ async function begin() {
     },
   );
   $("#fallback").onclick = () => {
+    if (learn) return onDismiss();
     mode(false);
     begin();
   };
@@ -394,6 +475,7 @@ async function begin() {
     };
     video.srcObject.getVideoTracks()[0].addEventListener("ended", fault, { signal });
     $(".hand-guide [data-icon]").remove();
+    $(".hand-guide").style.aspectRatio = video.videoWidth + " / " + video.videoHeight;
     $("#align").srcObject = video.srcObject;
     $("#align").hidden = false;
     message.textContent = "Loading local camera controls… The first run may take a moment.";
@@ -410,19 +492,41 @@ async function begin() {
     message.textContent = "Getting the hand tracker ready…";
     let palmSince,
       lastPalm = -Infinity;
+    let lessonStep = -1;
+    const usePalm = !!learn || sky() || fruitTool === "palm";
     await startTracking(video, {
+      options: {
+        tool: usePalm ? "palm" : "index",
+        profile: learn ? null : profile,
+        shortReach: !learn && !sky(),
+      },
       assets,
       signal,
       onError: fault,
       onFrame(frame) {
         if (signal.aborted) return;
-        input.frame(frame);
+        if (!learn) input.frame(frame);
         if (phase !== "calibrating") return;
+        if (learn) {
+          const result = learn(frame);
+          if (result.profile) return trained(result.profile);
+          if (result.i !== lessonStep) {
+            lessonStep = result.i;
+            $("#step").textContent = lessonStep + 1 + " / " + poses.length;
+            $("#pose").textContent = poses[lessonStep].title;
+            $(".hand-guide").classList.toggle("target", lessonStep === 0 || lessonStep === 3);
+            pop($("#pose"));
+          }
+          $("#hold").value = result.progress;
+          if (message.textContent !== result.hint) message.textContent = result.hint;
+        }
         dot.hidden = !frame.active;
         if (frame.active) {
-          dot.style.left = frame.x * 100 + "%";
-          dot.style.top = frame.y * 100 + "%";
+          const palm = usePalm && lessonStep !== 3;
+          dot.style.left = (palm ? frame.palmX : frame.tipX) * 100 + "%";
+          dot.style.top = (palm ? frame.palmY : frame.tipY) * 100 + "%";
         }
+        if (learn) return;
         if (portraitReady && !portraitReady()) return;
         const now = performance.now();
         if (!frame.palm) {
@@ -437,7 +541,8 @@ async function begin() {
     });
     if (signal.aborted) return;
     phase = "calibrating";
-    message.textContent = "Show an open palm and hold it still to start.";
+    if (learn) $(".lesson").hidden = false;
+    message.textContent = learn ? "Keep one hand in view." : "Show an open palm and hold it still to start.";
   } catch (e) {
     if (!signal.aborted)
       failed(
@@ -477,19 +582,20 @@ async function launch() {
   arena.hidden = false;
   hide();
   previous = {};
-  input.reset();
+  jumpUntil = 0;
+  input.reset(profile?.origin[0]);
   $("#steer").hidden = hand || !sky() || !pointing.matches;
   $("#distance").hidden = !sky();
   $("#hand-indicator").hidden = true;
   $("#tip").hidden = false;
   $("#tip").textContent = sky()
     ? hand
-      ? "Move to run · Pinch to jump"
+      ? "Palm to steer · Two fingers to jump"
       : pointing.matches
         ? "Hold ← or → to run · Tap ↑ to jump"
         : "← → or mouse to run · Space or click to jump"
     : hand
-      ? "Swipe your index finger · Avoid bombs"
+      ? (fruitTool === "palm" ? "Swipe your palm" : "Swipe your index finger") + " · Avoid bombs"
       : "Swipe to slice · Avoid bombs";
   $("#metric").innerHTML = icon(sky() ? "coins" : "clock") + "<span></span>";
   fillIcons($("#metric"));
@@ -555,9 +661,31 @@ function tick(now) {
       indicator.hidden = !hand;
     }
     const state = input.poll();
-    if (hand && indicator.classList.contains("lost") === state.active) {
-      indicator.classList.toggle("lost", !state.active);
-      indicator.lastElementChild.textContent = state.active ? "Tracking" : "Show your hand";
+    if (hand) {
+      if (state.jump) jumpUntil = now + 360;
+      const label = !state.active
+        ? !sky() && fruitTool === "index"
+          ? "Show your index finger"
+          : "Show your hand"
+        : !sky()
+          ? fruitTool === "index"
+            ? "Index finger"
+            : "Palm"
+          : now < jumpUntil
+            ? "Jump!"
+            : state.victory
+              ? "Open palm to reset"
+              : !state.palm
+                ? "Open your palm"
+                : state.axis < 0
+                  ? "← Left"
+                  : state.axis > 0
+                    ? "Right →"
+                    : "Center";
+      if (indicator.lastElementChild.textContent !== label) {
+        indicator.classList.toggle("lost", !state.active);
+        indicator.lastElementChild.textContent = label;
+      }
     }
     game.update(dt, state);
     input.consume();

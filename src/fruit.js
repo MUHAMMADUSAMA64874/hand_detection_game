@@ -35,7 +35,7 @@ function intersects(start, end, before, after, reach) {
   return (x + t * dx) ** 2 + (y + t * dy) ** 2 < reach * reach;
 }
 
-export function createRound({ random = Math.random, sound = () => {} } = {}) {
+export function createRound({ random = Math.random, sound = () => {}, now = () => performance.now() } = {}) {
   let w = 0,
     h = 0,
     score = 0,
@@ -50,7 +50,8 @@ export function createRound({ random = Math.random, sound = () => {} } = {}) {
     wave = 0;
   const objects = [],
     effects = [],
-    trail = [];
+    trail = [],
+    cursor = { x: 0, y: 0, alpha: 0 };
   const over = () => lives === 0 || elapsed >= 60;
   const won = () => elapsed >= 60 && lives > 0 && score > 0;
 
@@ -167,6 +168,11 @@ export function createRound({ random = Math.random, sound = () => {} } = {}) {
   }
 
   function resetInput() {
+    breakPath();
+    cursor.alpha = 0;
+  }
+
+  function breakPath() {
     pointer = null;
     lastSample = -1;
     trail.length = 0;
@@ -180,7 +186,7 @@ export function createRound({ random = Math.random, sound = () => {} } = {}) {
     effects.length = 0;
   }
 
-  function slice(from, to, hand) {
+  function slice(from, to, hand, lag) {
     const since = Math.max(from.at, to.at - 0.08);
     for (let i = objects.length - 1; i >= 0; i--) {
       const item = objects[i];
@@ -192,9 +198,9 @@ export function createRound({ random = Math.random, sound = () => {} } = {}) {
       if (!intersects(from, to, before, p, reach)) {
         // A camera frame can arrive after the fruit has moved. Also check the
         // recent path, but never extend a hazard or predict the player's hand.
-        if (!hand || bomb || to.at - item.start < 0.06) continue;
-        const earlier = position(item, Math.max(item.start, since - 0.06), w, h);
-        const later = position(item, to.at - 0.06, w, h);
+        if (!hand || bomb || to.at - item.start < lag) continue;
+        const earlier = position(item, Math.max(item.start, since - lag), w, h);
+        const later = position(item, to.at - lag, w, h);
         if (!intersects(from, to, earlier, later, reach)) continue;
       }
       objects.splice(i, 1);
@@ -203,35 +209,50 @@ export function createRound({ random = Math.random, sound = () => {} } = {}) {
     }
   }
 
-  function trace(point, at, hand, held) {
+  function trace(point, at, hand, held, lag) {
     if (!point?.active || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
-      resetInput();
+      // A missed camera frame always breaks the collision segment. Keep the
+      // ring briefly so a single dropped detection doesn't flash the cursor.
+      breakPath();
       return;
     }
+    if (point.breakStroke) breakPath();
+    if (hand && held && pointer) return;
+    if (hand && at - lastSample > 0.18) breakPath();
+    lastSample = at;
     const x = w * clamp(point.x, 0, 1),
       y = h * clamp(point.y, 0, 1);
-    const tip = trail.at(-1);
-    // Polling can run much faster than the camera. A held position is not
-    // another measurement, and filling the trail with duplicates wastes work.
-    if (tip && tip.x === x && tip.y === y) {
-      if (!held || !hand) {
-        lastSample = at;
-        tip.at = at;
-      }
-      return;
-    }
-    if (hand && at - lastSample > 0.18) resetInput();
-    lastSample = at;
-    const end = { x, y, at };
-    trail.push(end);
     if (pointer) {
-      // Keep a stable anchor through tiny fluctuations. Consecutive small
-      // movements still add up, even on high-refresh-rate displays.
+      // Anchor to the last accepted position. Tiny noise must not make a
+      // visible scribble, but a sequence of small deliberate steps still cuts.
       const threshold = hand ? clamp(fruitRadius(w, h) * 0.1, 2.5, 8) : 0.5;
       if ((x - pointer.x) ** 2 + (y - pointer.y) ** 2 < threshold * threshold) return;
-      slice(pointer, end, hand);
+    } else {
+      cursor.x = x;
+      cursor.y = y;
     }
+    const end = { x, y, at };
+    trail.push(end);
+    if (pointer) slice(pointer, end, hand, lag);
     pointer = end;
+  }
+
+  function moveCursor(dt, hand) {
+    if (!pointer) {
+      cursor.alpha = hand ? Math.max(0, cursor.alpha - dt / 0.095) : 0;
+      return;
+    }
+    cursor.alpha = 1;
+    // Only the visible marker eases between detections. At high render rates
+    // it settles over the next few frames without extrapolating, overshooting,
+    // or pulling the rendered tip more than a small fraction of a fruit behind.
+    const dx = cursor.x - pointer.x,
+      dy = cursor.y - pointer.y;
+    const residual = hand
+      ? Math.min(Math.exp(-dt / 0.011), (fruitRadius(w, h) * 0.14) / (Math.hypot(dx, dy) || 1))
+      : 0;
+    cursor.x = pointer.x + dx * residual;
+    cursor.y = pointer.y + dy * residual;
   }
 
   function update(dt, input = {}) {
@@ -242,23 +263,38 @@ export function createRound({ random = Math.random, sound = () => {} } = {}) {
     if (elapsed - lastCut >= 1 - 1e-8) combo = 0;
     while (next <= elapsed && next < 59.4) spawn(next);
 
-    // Preserve bends, turnarounds and releases within a single display frame.
-    // The final state may already be the last entry in the sample queue.
+    // Preserve actual turns and timing even when a slow animation frame
+    // contains a burst of samples. Camera timestamps use the performance
+    // clock, so only the offsets within this batch belong in simulation time.
     if (dt > 0.14) resetInput();
     const samples = dt <= 0.14 ? input.samples : null;
-    let count = samples?.length ?? 0;
+    const count = samples?.length ?? 0;
     const last = samples?.[count - 1];
-    if (last && last.active === input.active && last.x === input.x && last.y === input.y) count--;
+    const ended =
+      last && last.active === input.active && (!last.active || (last.x === input.x && last.y === input.y));
+    // Anchor the batch to its final capture time. A slow camera can deliver
+    // a swipe after a fast fruit has moved several diameters on a phone.
+    // Keep the sensor allowance for low latency or untrusted timestamps.
+    const age = input.hand && Number.isFinite(last?.time) ? (now() - last.time) / 1000 : 0;
+    const lag = age > 0.06 && age <= 0.18 ? age : 0.06;
+    const span = last?.time - samples?.[0]?.time;
+    const scale =
+      ended && Number.isFinite(span) && span > 0 ? Math.min(0.001, (elapsed - previous) / span) : 0;
     for (let i = 0; i < count && lives; i++) {
-      const at = previous + ((i + 1) * (elapsed - previous)) / (count + 1);
-      trace(samples[i], at, input.hand, false);
+      const point = samples[i];
+      const at =
+        scale && Number.isFinite(point?.time)
+          ? clamp(elapsed - (last.time - point.time) * scale, previous, elapsed)
+          : previous + ((i + 1) * (elapsed - previous)) / (count + (ended ? 0 : 1));
+      trace(point, at, input.hand, false, lag);
     }
-    if (lives) trace(input, elapsed, input.hand, samples?.length === 0);
+    if (lives && !ended) trace(input, elapsed, input.hand, samples?.length === 0, lag);
+    moveCursor(dt, input.hand);
 
     for (let i = objects.length - 1; i >= 0; i--) {
       if (elapsed > objects[i].start + objects[i].duration) objects.splice(i, 1);
     }
-    while (trail.length > 1 && (elapsed - trail[0].at > 0.17 || trail.length > 16)) trail.shift();
+    while (trail.length > 1 && (elapsed - trail[1].at > 0.17 || trail.length > 16)) trail.shift();
     for (let i = effects.length - 1; i >= 0; i--) {
       if (elapsed - effects[i].start >= effects[i].life) effects.splice(i, 1);
     }
@@ -271,6 +307,7 @@ export function createRound({ random = Math.random, sound = () => {} } = {}) {
     objects,
     effects,
     trail,
+    cursor,
     resetInput,
     get elapsed() {
       return elapsed;
@@ -563,10 +600,10 @@ function drawEffect(ctx, sprites, e, elapsed) {
   ctx.globalAlpha = 1;
 }
 
-function drawTrail(ctx, trail, r) {
-  if (!trail.length) return;
-  const pointer = trail[trail.length - 1];
+function drawTrail(ctx, trail, pointer, elapsed, r) {
+  if (!pointer.alpha) return;
   ctx.save();
+  ctx.globalAlpha = pointer.alpha;
   ctx.lineCap = "round";
   for (const [stroke, factor] of [
     ["#009ff3bb", 0.32],
@@ -576,8 +613,11 @@ function drawTrail(ctx, trail, r) {
     ctx.strokeStyle = stroke;
     for (let i = 1; i < trail.length; i++) {
       const from = trail[i - 1],
-        to = trail[i];
-      ctx.lineWidth = (i / trail.length) * factor * r;
+        to = i === trail.length - 1 ? pointer : trail[i];
+      // Age, rather than sample count, controls taper at uneven camera rates.
+      const weight = 1 - (elapsed - trail[i].at) / 0.17;
+      if (weight <= 0) continue;
+      ctx.lineWidth = weight * factor * r;
       ctx.beginPath();
       ctx.moveTo(from.x, from.y);
       ctx.lineTo(to.x, to.y);
@@ -656,7 +696,7 @@ export function createGame({ canvas, sound }) {
     }
     for (const e of effects) if (e.type === "label") drawEffect(ctx, sprites, e, elapsed);
     ctx.restore();
-    drawTrail(ctx, trail, fruitRadius(w, h));
+    drawTrail(ctx, trail, round.cursor, elapsed, fruitRadius(w, h));
   }
 
   return {
