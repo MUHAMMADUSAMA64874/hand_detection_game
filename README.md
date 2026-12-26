@@ -52,6 +52,16 @@ flowchart TD
 | Styling | CSS |
 | Assets | PNG, SVG, WAV, MP3 |
 
+## Camera behavior
+
+Use HTTPS or localhost. Start Camera requests video only. The final screen can display a local face crop. The app stops the stream at the end of the round, on page exit, or if playback or tracking fails. Returning to a cached page requires pressing Start Camera again.
+
+Run the session tests with Node.js 20 or newer. They use fake tracks and never request webcam access.
+
+```sh
+node --test tests/camera-session.test.js
+```
+
 ## Run
 
 ```powershell

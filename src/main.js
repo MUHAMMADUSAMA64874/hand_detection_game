@@ -1,3 +1,4 @@
+import { createCameraSession } from "./camera-session.js";
 import { FaceDetector, FilesetResolver, HandLandmarker } from "@mediapipe/tasks-vision";
 import "./styles.css";
 
@@ -146,13 +147,6 @@ function getLocalPlayCount() {
 function setLocalPlayCount(count) {
   localStorage.setItem("handFocusPlayCount", String(count));
   if (playsCountLabel) playsCountLabel.textContent = `${count}`;
-}
-
-function stopCamera() {
-  const stream = video.srcObject;
-  if (!stream) return;
-  for (const track of stream.getTracks()) track.stop();
-  video.srcObject = null;
 }
 
 function rand(min, max) {
@@ -1000,21 +994,6 @@ function cropFaceFromVideo(faceBox) {
   return snapshot;
 }
 
-async function startCamera() {
-  configureCanvasSize();
-  const stream = await navigator.mediaDevices.getUserMedia({
-    video: {
-      width: { ideal: WIDTH },
-      height: { ideal: HEIGHT },
-      frameRate: { ideal: 60 },
-      facingMode: "user",
-    },
-    audio: false,
-  });
-  video.srcObject = stream;
-  await video.play();
-}
-
 function showPermissionScreen(message) {
   panel.classList.remove("hidden");
   continueButton.classList.add("hidden");
@@ -1036,6 +1015,32 @@ async function boot() {
   let surpriseReady = false;
   let roundActive = false;
   let requestedPermissionAgain = false;
+  let frame = 0;
+  let attempt = 0;
+  const camera = createCameraSession(video, constraints => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error("Camera unavailable. Use HTTPS or localhost in a supported browser.");
+    }
+    return navigator.mediaDevices.getUserMedia(constraints);
+  });
+
+  function cancelCamera(message) {
+    attempt += 1;
+    roundActive = false;
+    cancelAnimationFrame(frame);
+    camera.stop();
+    stopMusic(sounds);
+    lastVideoTime = -1;
+    latestLandmarks = null;
+    surpriseSnapshot = null;
+    surpriseReady = false;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    showPermissionScreen(message);
+  }
+
+  window.addEventListener("pagehide", () => {
+    cancelCamera("Camera stopped. Press Start Camera to play again.");
+  });
 
   continueButton.addEventListener("click", () => {
     roundActive = false;
@@ -1049,15 +1054,19 @@ async function boot() {
   setLocalPlayCount(playCount);
   panel.classList.remove("loading");
   panel.classList.add("ready");
-  statusLabel.textContent = "Ready. A small surprise appears at the end.";
+  statusLabel.textContent = "Video only. Your final score may show a local snapshot of your face.";
   startButton.disabled = false;
 
   startButton.addEventListener("click", async () => {
+    const id = ++attempt;
     startButton.disabled = true;
     statusLabel.textContent = "Requesting camera...";
     try {
       await unlockSounds(sounds);
-      await startCamera();
+      if (id !== attempt) return;
+      configureCanvasSize();
+      if (!(await camera.start(WIDTH, HEIGHT)) || id !== attempt) return;
+      lastVideoTime = -1;
       playCount += 1;
       setLocalPlayCount(playCount);
       continueButton.classList.add("hidden");
@@ -1065,15 +1074,23 @@ async function boot() {
       game.prepareToStart();
       roundActive = true;
       requestedPermissionAgain = false;
-      requestAnimationFrame(loop);
+      frame = requestAnimationFrame(loop);
     } catch (error) {
-      startButton.disabled = false;
-      statusLabel.textContent = error.message || "Camera permission was blocked.";
+      if (id === attempt) cancelCamera(error.message || "Camera permission was blocked.");
     }
   });
 
   function loop(now) {
     if (!roundActive) return;
+    try {
+      renderFrame(now);
+    } catch (error) {
+      cancelCamera("Tracking stopped. Press Start Camera to try again.");
+      console.error(error);
+    }
+  }
+
+  function renderFrame(now) {
     if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.currentTime !== lastVideoTime) {
       lastVideoTime = video.currentTime;
       const result = handLandmarker.detectForVideo(video, now);
@@ -1094,7 +1111,7 @@ async function boot() {
       const faceResult = faceDetector.detectForVideo(video, now);
       surpriseSnapshot = cropFaceFromVideo(faceResult.detections?.[0]?.boundingBox);
       surpriseReady = true;
-      stopCamera();
+      camera.stop();
       latestLandmarks = null;
     }
     for (const object of game.objects) object.draw(ctx);
@@ -1112,7 +1129,7 @@ async function boot() {
       return;
     }
 
-    requestAnimationFrame(loop);
+    frame = requestAnimationFrame(loop);
   }
 }
 
